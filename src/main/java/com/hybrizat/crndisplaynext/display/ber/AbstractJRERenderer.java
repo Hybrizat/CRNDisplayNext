@@ -16,6 +16,8 @@ import com.hybrizat.crndisplaynext.compat.BasicTrainDisplayData;
 import com.hybrizat.crndisplaynext.compat.DisplayEntry;
 import com.hybrizat.crndisplaynext.compat.TrainStopDisplayData;
 import com.hybrizat.crndisplaynext.train.ThroughTerminusCache;
+import de.mrjulsen.crn.api.core.CallDirection;
+import de.mrjulsen.crn.api.core.snapshot.BoardEntry;
 import de.mrjulsen.crn.util.ModUtils;
 import de.mrjulsen.mcdragonlib.client.ber.BERGraphics;
 import de.mrjulsen.mcdragonlib.client.ber.BERLabel;
@@ -57,6 +59,11 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
     protected static final float BASE_SCALE      = 0.4f;
     protected static final float BASE_H_SCALE_MIN = 0.2f;
 
+    /** How long each half of the timetable-time / delay flip stays on screen. */
+    private static final long TIME_FLIP_MS = 4000;
+    /** Distance of the delay caption's top edge from the bottom of the display. */
+    private static final float STATUS_BOTTOM_INSET = 6f;
+
     protected static final int COL_TRAIN_TEXT  = 0;
     protected static final int COL_TIME        = 1;
     protected static final int COL_DEST        = 2;
@@ -72,6 +79,19 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
     protected BERLabel[][] rows     = new BERLabel[0][];
     // Out-of-service label shown when no trains available
     private   BERLabel     oosLabel = new BERLabel();
+    // Delay caption along the bottom edge (only while something is late)
+    private final BERLabel statusLabel = new BERLabel();
+    private boolean        statusVisible;
+
+    /**
+     * Per row: {timetable time, delay text or null}. JR East flips the time cell
+     * between the two while a train is late, so both variants have to be kept and
+     * the phase decided at render time, not in update().
+     */
+    private String[][] rowTimes = new String[0][];
+    /** Which half of the flip is on screen; -1 forces the first apply. */
+    private long    timePhase = -1;
+    private boolean timeDirty = true;
 
     protected abstract boolean showPlatform();
     // Subclass returns reserved arrow width (left + right) so layout can offset
@@ -87,6 +107,8 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
         boolean glow = be.isGlowing();
         oosLabel.clippingArea.set(clip);
         oosLabel.glowing.set(glow);
+        statusLabel.clippingArea.set(clip);
+        statusLabel.glowing.set(glow);
         for (BERLabel[] row : rows)
             for (BERLabel lbl : row) { lbl.clippingArea.set(clip); lbl.glowing.set(glow); }
     }
@@ -100,9 +122,30 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
             oosLabel.render(graphics, light);
             return;
         }
+
+        // The flip is shared by every row so the board does not flicker row by row.
+        long phase = (System.currentTimeMillis() / TIME_FLIP_MS) & 1L;
+        if (timeDirty || phase != timePhase) {
+            applyTimeTexts(phase);
+            timePhase = phase;
+            timeDirty = false;
+        }
+
         for (BERLabel[] row : rows)
             for (BERLabel lbl : row)
                 lbl.render(graphics, light);
+        if (statusVisible) statusLabel.render(graphics, light);
+    }
+
+    /** Shows the timetable time on phase 0 and the delay on phase 1, where there is one. */
+    private void applyTimeTexts(long phase) {
+        int n = Math.min(rows.length, rowTimes.length);
+        for (int i = 0; i < n; i++) {
+            String[] times = rowTimes[i];
+            if (times == null || times[0] == null) continue;
+            rows[i][COL_TIME].text.set(TextUtils.text(
+                phase == 1 && times[1] != null ? times[1] : times[0]));
+        }
     }
 
     // ── update ────────────────────────────────────────────────────────────
@@ -111,10 +154,15 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
                        AdvancedDisplayBlockEntity be,
                        AdvancedDisplayRenderInstance parent, EUpdateReason reason) {
 
-        if (!be.isController()) { rows = new BERLabel[0][]; return; }
+        if (!be.isController()) {
+            rows = new BERLabel[0][];
+            rowTimes = new String[0][];
+            statusVisible = false;
+            return;
+        }
 
         S settings = getDisplaySettings(be);
-        int maxRows = be.getYSizeScaled() * 3 - 1;
+        int baselineRows = Math.max(1, be.getYSizeScaled() * 3 - 1);
         DLColor font = settings.getFontColor();
 
         // Update out-of-service label — full width, scrolls if needed
@@ -143,10 +191,21 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
         // this copy read isCancelled() off a TrainSnapshot that station and platform
         // displays never have — so it treated every departure as cancelled and threw
         // away the whole board outside the lead-time window.
-        lastDepartures = com.hybrizat.crndisplaynext.compat.CrnDisplayAdapter.board(be).stream()
+        List<DisplayEntry> board = com.hybrizat.crndisplaynext.compat.CrnDisplayAdapter.board(be);
+
+        // The delay caption needs a row of its own. Only a board more than one block
+        // tall can spare one, and only while a train that remains visible is actually
+        // late — so the row count only drops when there is something to report.
+        int reducedRows = Math.max(1, baselineRows - 1);
+        boolean roomForStatus = be.getYSizeScaled() > 1;
+        boolean anyDelay = roomForStatus && board.stream()
+            .limit(reducedRows)
+            .anyMatch(AbstractJRERenderer::isLate);
+        int maxRows = anyDelay ? reducedRows : baselineRows;
+
+        lastDepartures = board.stream()
             .limit(maxRows)
             .collect(Collectors.toList());
-
         // A platform display holds no journey snapshot, so the through-service terminus
         // has to come from the server; queue a request for the entries still missing one.
         // Client-side only: CRN guards every renderer update with isClientSide, and the
@@ -158,7 +217,12 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
         }
 
         int count = lastDepartures.size();
-        if (count == 0) { rows = new BERLabel[0][]; return; }
+        if (count == 0) {
+            rows = new BERLabel[0][];
+            rowTimes = new String[0][];
+            statusVisible = false;
+            return;
+        }
 
         // Rebuild label grid if needed
         if (reason == EUpdateReason.LAYOUT_CHANGED || rows == null || rows.length != count) {
@@ -168,9 +232,13 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
 
         // ── Two-pass layout ───────────────────────────────────────────────
         // Pass 1: populate text content in all labels so getRenderedWidth() is valid
+        rowTimes = new String[count][];
         for (int i = 0; i < count; i++) {
-            populateText(rows[i], lastDepartures.get(i), settings, font);
+            populateText(rows[i], lastDepartures.get(i), settings, font, i);
         }
+        // populateText left whichever time variant is wider in place for measuring;
+        // the flip itself is applied from render().
+        timeDirty = true;
 
         // Pass 2: compute column widths (max across all rows for AUTO columns)
         float ttW   = computeColWidth(settings.getTrainTextWidth(), settings.isAutoTrainTextWidth(),
@@ -200,6 +268,78 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
             positionRow(rows[i], i, leftOff, ttW, timeW, destMaxW,
                         totalW, platW, settings.getDestWidth(), settings.isAutoDestWidth(), font);
         }
+
+        updateStatus(be, font, anyDelay);
+    }
+
+    /**
+     * Builds the bottom delay caption: one entry per late train, cause included,
+     * scrolling horizontally when the line is wider than the display. Hidden when
+     * nothing on the board is late, so an on-time board keeps all its rows.
+     */
+    private void updateStatus(AdvancedDisplayBlockEntity be, DLColor font, boolean anyDelay) {
+        String text = anyDelay ? statusText(lastDepartures) : "";
+        statusVisible = !text.isEmpty();
+        if (!statusVisible) return;
+
+        int totalW = be.getXSizeScaled() * 16;
+        Rectangle clip = Rectangle.withSize(2, 2,
+            totalW - 4, be.getYSizeScaled() * 16 - 4);
+        statusLabel.text.set(TextUtils.text(text));
+        statusLabel.color.set(font);
+        statusLabel.clippingArea.set(clip);
+        statusLabel.position.set(Point.of(3, be.getYSizeScaled() * 16 - STATUS_BOTTOM_INSET));
+        statusLabel.verticalScale.set(Pair.of(BASE_SCALE, BASE_SCALE));
+        statusLabel.horizontalScale.set(Pair.of(BASE_H_SCALE_MIN, BASE_SCALE));
+        statusLabel.preferredWidth.set((float)(totalW - 6));
+        statusLabel.horizontalScrollMode.set(EScrollMode.WHEN_NEEDED);
+        statusLabel.horizontalScrollingSpeed.set(SCROLLING_SPEED);
+    }
+
+    /** "普通 三鷹 遅れ3分：信号故障" for every late train on the board. */
+    private static String statusText(List<DisplayEntry> departures) {
+        StringBuilder sb = new StringBuilder();
+        for (DisplayEntry entry : departures) {
+            BoardEntry raw = entry.getStationData().raw();
+            if (raw == null || !raw.isDelayed(CallDirection.DEPARTURE)) continue;
+            if (sb.length() > 0) sb.append("  +++  ");
+            sb.append(raw.displayName(CallDirection.DEPARTURE));
+            String dest = raw.destination().displayName();
+            if (!dest.isBlank()) sb.append(' ').append(dest);
+            sb.append(' ').append(delayLabel(raw.deviation(CallDirection.DEPARTURE)));
+            String cause = causeLabel(raw);
+            if (!cause.isEmpty()) sb.append("：").append(cause);
+        }
+        return sb.toString();
+    }
+
+    /** Whether this departure is late by the server's threshold. */
+    private static boolean isLate(DisplayEntry entry) {
+        BoardEntry raw = entry.getStationData().raw();
+        return raw != null && raw.isDelayed(CallDirection.DEPARTURE);
+    }
+
+    /** "遅れ3分" — the board's own wording, like its other Japanese chrome. */
+    private static String delayLabel(long deviationTicks) {
+        long minutes = Math.max(1, Math.round(deviationTicks / 20.0 / 60.0));
+        return "遅れ" + minutes + "分";
+    }
+
+    /**
+     * The most important cause in the game's language. Args are filled in, which
+     * CRN's own announcement line does not do, so causes naming another train read
+     * properly instead of leaving a placeholder behind.
+     */
+    private static String causeLabel(BoardEntry raw) {
+        return raw.primaryDelay()
+            .map(delay -> {
+                try {
+                    return CustomLanguage.translate(delay.translationKey(), delay.argValues().toArray()).getString();
+                } catch (RuntimeException ex) {
+                    return "";
+                }
+            })
+            .orElse("");
     }
 
     // ── Row factory ───────────────────────────────────────────────────────
@@ -230,7 +370,7 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
     }
 
     // ── Pass 1: set text content ──────────────────────────────────────────
-    private void populateText(BERLabel[] row, DisplayEntry stop, S settings, DLColor font) {
+    private void populateText(BERLabel[] row, DisplayEntry stop, S settings, DLColor font, int index) {
         BasicTrainDisplayData train   = stop.getTrainData().getTrainData();
         TrainStopDisplayData  station = stop.getStationData().getStationData();
         EJRETrainTextMode     mode    = settings.getTrainTextMode();
@@ -274,10 +414,24 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
             ttLbl.color.set(font);
         }
 
-        // Time (with padding spaces for visual separation)
-        row[COL_TIME].text.set(TextUtils.text(
-            " " + ModUtils.formatTime(station.getScheduledDepartureTime(), useETA) + " "));
+        // Time (with padding spaces for visual separation). A late train flips this
+        // cell between the timetable time and "遅れN分" at render time; the column is
+        // measured against whichever of the two is wider so neither gets clipped.
+        String timeText = " " + ModUtils.formatTime(station.getScheduledDepartureTime(), useETA) + " ";
+        BoardEntry call = stop.getStationData().raw();
+        String delayText = call != null && call.isDelayed(CallDirection.DEPARTURE)
+            ? " " + delayLabel(call.deviation(CallDirection.DEPARTURE)) + " "
+            : null;
+        row[COL_TIME].text.set(TextUtils.text(timeText));
+        if (delayText != null) {
+            float scheduledW = row[COL_TIME].getRenderedWidth();
+            row[COL_TIME].text.set(TextUtils.text(delayText));
+            if (row[COL_TIME].getRenderedWidth() < scheduledW) {
+                row[COL_TIME].text.set(TextUtils.text(timeText));
+            }
+        }
         row[COL_TIME].color.set(font);
+        rowTimes[index] = new String[] { timeText, delayText };
 
         // Destination
         // CRN's own destination is the section's passenger-facing terminus, which for a

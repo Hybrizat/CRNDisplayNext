@@ -40,6 +40,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 - Time format, showing the same train multiple times, and per-column widths (`-1` = auto, aligned to the widest text on the whole board)
 - Optional 経由 (via) stations
 - The platform display can show ← / → direction arrows: each row is matched against the left/right filter by the platform (or station name) it calls at, with `*` wildcards; leave a filter empty and that side draws nothing
+- When a train is late the time cell alternates between the timetable time and “遅れN分” every 4 seconds; on boards more than one block tall a scrolling caption along the bottom names the delay and its cause. The data comes straight from CRN's `BoardEntry`, with no server request. The caption only takes a row while something is late
 
 ### Destination Indicators
 
