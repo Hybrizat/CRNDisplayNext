@@ -67,11 +67,9 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
     /** If the server hasn't replied within this window, stop retrying (and log). */
     private static final long FETCH_TIMEOUT_MS = 5000L;
 
-    private static final int P = 16;
     private static final float M = 2f;
-    private static final int TEX = 256;
-
-    private int cachedW = P, cachedH = P;
+    /** Texture pixels per block-local pixel; 16 keeps the old 256 px/block density. */
+    private static final int TEX_DENSITY = 16;
 
     @Override public void tick(Level level, BlockPos pos, BlockState state,
                                 AdvancedDisplayBlockEntity be, AdvancedDisplayRenderInstance parent) {}
@@ -95,14 +93,19 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
         String url = cfg.getImageUrl();
         long key = be.getBlockPos().asLong();
 
+        // The quad and the texture must share an aspect ratio. Sizing the texture as
+        // xSize*256 while drawing it as (xSize*16-4) stretched wide boards by up to
+        // ~25% horizontally, on top of the source image being stretched to fit.
+        int quadW = Math.max(1, be.getXSizeScaled() * 16 - 2 * (int) M);
+        int quadH = Math.max(1, be.getYSizeScaled() * 16 - 2 * (int) M);
+        int texW = quadW * TEX_DENSITY;
+        int texH = quadH * TEX_DENSITY;
+
         RenderUtils.fillColor(graphics,
-            new Vector3f(M, M, 0.01f), cachedW - 2*M, cachedH - 2*M, BG, facing);
+            new Vector3f(M, M, 0.01f), quadW, quadH, BG, facing);
 
         if (url.isBlank()) { logThrottled("[Gfx] render: url blank"); return; }
         if (CRNDisplayNextMod.LOGGER.isDebugEnabled()) CRNDisplayNextMod.LOGGER.debug("[Gfx] render: url='{}'", url);
-
-        int texW = be.getXSizeScaled() * TEX;
-        int texH = be.getYSizeScaled() * TEX;
 
         Entry entry = holders.get(key);
         if (entry != null && entry.be != be) {
@@ -124,6 +127,17 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
         if (entry != null) entry.touch();
         DynamicTextureHolder h = entry != null ? entry.holder : null;
         if (h != null) {
+            // Fit changes rescale the image, so the already-decoded pixels are stale:
+            // ask the server for the same URL again (it answers from its cache).
+            boolean fitChanged = h.setFit(cfg.cropToFill()
+                ? DynamicTextureHolder.Fit.COVER
+                : DynamicTextureHolder.Fit.CONTAIN);
+            if (fitChanged) {
+                pendingUrls.remove(key);
+                failedUrls.remove(key);
+                ImageReassembler.drop(key);
+                h.resetReady();
+            }
             h.resize(texW, texH);
             if (entry.url != null && !entry.url.equals(url)) {
                 // Configured image changed while the holder was alive → drop
@@ -159,7 +173,7 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
                 RenderUtils.renderTexture(
                     h.getId(), graphics,
                     new Vector3f(M, M, 0.02f),
-                    cachedW - 2*M, cachedH - 2*M,
+                    quadW, quadH,
                     0, 0, 1, 1,
                     facing, DLColor.WHITE, false);
             }
@@ -168,9 +182,7 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
 
     @Override public void update(Level level, BlockPos pos, BlockState state,
                                 AdvancedDisplayBlockEntity be, AdvancedDisplayRenderInstance parent, EUpdateReason reason) {
-        if (!be.isController()) { cachedW = cachedH = 0; return; }
-        cachedW = be.getXSizeScaled() * P;
-        cachedH = be.getYSizeScaled() * P;
+        // Geometry is read straight from the block entity in render(); nothing to cache.
     }
 
     /** Throttle repetitive render diagnostics to at most once per second. */

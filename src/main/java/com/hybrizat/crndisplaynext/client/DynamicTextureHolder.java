@@ -23,16 +23,47 @@ public class DynamicTextureHolder implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(DynamicTextureHolder.class);
 
+    /** How the source image is mapped onto the texture. */
+    public enum Fit {
+        /** Scale to the target size, distorting the aspect ratio. */
+        STRETCH,
+        /** Keep the aspect ratio, leaving transparent bars. */
+        CONTAIN,
+        /** Keep the aspect ratio, cropping the overflow. */
+        COVER
+    }
+
     private NativeImage image;
     private DynamicTexture texture;
     private ResourceLocation id;
     private int width, height;
+    /** Size of the last decoded source image, before scaling. */
+    private int sourceWidth, sourceHeight;
+    private Fit fit = Fit.CONTAIN;
     private boolean ready, closed;
 
     public DynamicTextureHolder(int w, int h) {
         this.width = w; this.height = h;
         allocate(w, h);
     }
+
+    /**
+     * Sets how the image is mapped onto the texture.
+     *
+     * @return true when the fit actually changed — the already decoded pixels then
+     *         match the old fit and the caller has to reload the image.
+     */
+    public boolean setFit(Fit f) {
+        Fit next = f == null ? Fit.CONTAIN : f;
+        if (next == fit) return false;
+        fit = next;
+        return true;
+    }
+    public Fit getFit() { return fit; }
+    /** Marks the texture as not ready so the caller re-requests its image. */
+    public void resetReady() { ready = false; }
+    public int getSourceWidth() { return sourceWidth; }
+    public int getSourceHeight() { return sourceHeight; }
 
     private void allocate(int w, int h) {
         freeGl();
@@ -41,6 +72,9 @@ public class DynamicTextureHolder implements AutoCloseable {
         fillColor(0x00000000);
         texture = new DynamicTexture(image);
         id = Minecraft.getInstance().getTextureManager().register("crndisplaynext/gfx_", texture);
+        // DynamicTexture installs GL_NEAREST; a photo scaled down to a few dozen
+        // pixels on screen looks blocky with it.
+        texture.setFilter(true, false);
     }
 
     /** Reallocate the texture; the server re-delivers the image on next request. */
@@ -71,17 +105,27 @@ public class DynamicTextureHolder implements AutoCloseable {
     // Same native-memory caveat as fillColor: write per pixel via setPixelRGBA only.
     public void copyFromBuffered(BufferedImage src) {
         if (image == null || src == null) return;
-        BufferedImage scaled;
-        if (src.getWidth() == width && src.getHeight() == height) {
-            scaled = src;
-        } else {
-            scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-            var g = scaled.createGraphics();
-            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
-                               java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        sourceWidth = src.getWidth();
+        sourceHeight = src.getHeight();
+
+        // Always repaint into a fresh buffer: the letterbox bars of a CONTAIN fit must
+        // be transparent, not whatever the previous image left there.
+        BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        var g = scaled.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                           java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        if (fit == Fit.STRETCH || sourceWidth <= 0 || sourceHeight <= 0) {
             g.drawImage(src, 0, 0, width, height, null);
-            g.dispose();
+        } else {
+            double sx = (double) width / sourceWidth;
+            double sy = (double) height / sourceHeight;
+            double s = fit == Fit.COVER ? Math.max(sx, sy) : Math.min(sx, sy);
+            int dw = Math.max(1, (int) Math.round(sourceWidth * s));
+            int dh = Math.max(1, (int) Math.round(sourceHeight * s));
+            g.drawImage(src, (width - dw) / 2, (height - dh) / 2, dw, dh, null);
         }
+        g.dispose();
+
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
                 image.setPixelRGBA(x, y, argbToAbgr(scaled.getRGB(x, y)));

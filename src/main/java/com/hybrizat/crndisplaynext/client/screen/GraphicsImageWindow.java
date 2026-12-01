@@ -326,11 +326,14 @@ public class GraphicsImageWindow extends DLWindow {
         if (preview == null) {
             preview = new DynamicTextureHolder(CANVAS_W, CANVAS_H);
         }
+        // The pane is rarely the same shape as the image, so keep its aspect ratio and
+        // letterbox it — the same way the display does by default.
+        preview.setFit(DynamicTextureHolder.Fit.CONTAIN);
         preview.loadBytes(data,
             () -> {
                 previewPending = false;
-                status = TextUtils.text("Image OK - server delivered "
-                    + preview.getWidth() + "x" + preview.getHeight() + " px");
+                status = TextUtils.text("Image OK - source "
+                    + preview.getSourceWidth() + "x" + preview.getSourceHeight() + " px");
             },
             () -> {
                 previewPending = false;
@@ -443,14 +446,10 @@ public class GraphicsImageWindow extends DLWindow {
 
     private void renderPreview(DLGuiGraphics graphics) {
         if (preview != null && preview.isReady()) {
-            float s = Math.min((float) CANVAS_W / preview.getWidth(),
-                               (float) CANVAS_H / preview.getHeight());
-            int dw = Math.max(1, (int) (preview.getWidth() * s));
-            int dh = Math.max(1, (int) (preview.getHeight() * s));
-            // Explicit texture size: the 11-arg overload defaults to a 256x256 atlas,
-            // which crops any texture that is not that size.
+            // The holder is canvas-sized and letterboxes the source itself, so this is
+            // a straight 1:1 blit with no second scaling step.
             GuiUtils.drawTexture(preview.getId(), graphics,
-                CANVAS_X + (CANVAS_W - dw) / 2, CANVAS_Y + (CANVAS_H - dh) / 2, dw, dh,
+                CANVAS_X, CANVAS_Y, CANVAS_W, CANVAS_H,
                 0, 0, preview.getWidth(), preview.getHeight(),
                 TextureFillMode.STRETCH, preview.getWidth(), preview.getHeight());
         } else {

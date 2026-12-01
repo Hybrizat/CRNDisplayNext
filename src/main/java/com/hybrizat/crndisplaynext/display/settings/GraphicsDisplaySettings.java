@@ -12,8 +12,10 @@ import de.mrjulsen.mcdragonlib.client.gui.widgets.base.DLGuiComponent;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.base.DLWindow;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.base.DLWindowManager;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLButton;
+import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLCheckBox;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLEditableLabel;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLPanel;
+import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLToggleButton;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLTooltip;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.layout.FlowLayout;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.richtext.Padding;
@@ -35,6 +37,12 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
     public static final String GUI_LINE_IMAGE_URL_NAME = "crndisplaynext_image_url";
 
     private String imageUrl = "";
+    /**
+     * false = keep the image's aspect ratio and letterbox it (default), true =
+     * crop it to fill the display. Stretching is never desirable, so it is not
+     * offered.
+     */
+    private boolean cropToFill = false;
 
     public GraphicsDisplaySettings() {
         this.fontColor = DLColor.fromInt(0xFF3b82f6);
@@ -43,17 +51,21 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
 
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String u) { this.imageUrl = u == null ? "" : u; }
+    public boolean cropToFill() { return cropToFill; }
+    public void setCropToFill(boolean b) { this.cropToFill = b; }
 
     @Override
     public void serializeNbt(CompoundTag tag) {
         super.serializeNbt(tag);
         tag.putString("imgUrl", imageUrl);
+        tag.putBoolean("imgCrop", cropToFill);
     }
 
     @Override
     public void deserializeNbt(CompoundTag tag) {
         super.deserializeNbt(tag);
         imageUrl = tag.getString("imgUrl");
+        cropToFill = tag.getBoolean("imgCrop");
     }
 
     @Override
@@ -62,6 +74,9 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
         // Switching display variant away and back keeps the configured image.
         if ((imageUrl == null || imageUrl.isBlank()) && oldSettings instanceof GraphicsDisplaySettings o) {
             imageUrl = o.getImageUrl();
+        }
+        if (oldSettings instanceof GraphicsDisplaySettings o) {
+            cropToFill = o.cropToFill();
         }
     }
 
@@ -99,6 +114,22 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
             openPicker(container, field);
             return false;
         });
+
+        // Aspect handling. Default keeps the whole image visible; ticking this crops
+        // the overflow instead, so a photo can fill a wide board without bars.
+        DLPanel fitLine = container.addLine("crndisplaynext_image_fit");
+        DLCheckBox crop = new DLCheckBox(0, 0, 0, CreateButton.HEIGHT);
+        crop.text.set(TextUtils.translate("gui.crndisplaynext.image_crop"));
+        crop.checked.set(cropToFill);
+        crop.layoutContraint.set(FlowLayout.FlowConstraint.FILL);
+        crop.tooltip.set(new DLTooltip(List.of(
+            TextUtils.translate("gui.crndisplaynext.image_crop"),
+            TextUtils.translate("gui.crndisplaynext.image_crop.description")), 220));
+        crop.addEventListener(DLToggleButton.CheckedChangedEvent.class, (s, e) -> {
+            setCropToFill(e.checked());
+            return false;
+        });
+        fitLine.addComponent(crop);
     }
 
     /**
