@@ -63,7 +63,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 - Point it at an http(s) URL
 - The server downloads and caches the image; the client never goes to the network itself. "Browse…" lets you preview a URL or pick an image the server has already cached
 - The image can be changed at any time, including while the train is assembled
-- The image keeps its aspect ratio and is centred with bars by default; "Crop to Fill" trims the overflow to the display's shape instead. The preview matches what the display shows and reports the source's real pixel size
+- The image keeps its aspect ratio and is centred (bars) by default; the settings button cycles through Crop to Fill and Stretch to Fill. The base colour is baked into the texture so the display draws a single quad and does not flicker against it at distance
 
 ---
 

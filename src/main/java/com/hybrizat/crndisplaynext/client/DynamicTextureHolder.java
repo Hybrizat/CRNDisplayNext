@@ -40,6 +40,8 @@ public class DynamicTextureHolder implements AutoCloseable {
     /** Size of the last decoded source image, before scaling. */
     private int sourceWidth, sourceHeight;
     private Fit fit = Fit.CONTAIN;
+    /** ARGB painted behind the image inside the texture, so letterbox bars are opaque. */
+    private int clearColor = 0x00000000;
     private boolean ready, closed;
 
     public DynamicTextureHolder(int w, int h) {
@@ -60,6 +62,8 @@ public class DynamicTextureHolder implements AutoCloseable {
         return true;
     }
     public Fit getFit() { return fit; }
+    /** ARGB colour the image is composited over (bars, transparent pixels). */
+    public void setClearColor(int argb) { this.clearColor = argb; }
     /** Marks the texture as not ready so the caller re-requests its image. */
     public void resetReady() { ready = false; }
     public int getSourceWidth() { return sourceWidth; }
@@ -108,12 +112,16 @@ public class DynamicTextureHolder implements AutoCloseable {
         sourceWidth = src.getWidth();
         sourceHeight = src.getHeight();
 
-        // Always repaint into a fresh buffer: the letterbox bars of a CONTAIN fit must
-        // be transparent, not whatever the previous image left there.
+        // Always repaint into a fresh buffer so nothing from the previous image (bars,
+        // transparent pixels) survives into the new one.
         BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         var g = scaled.createGraphics();
         g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
                            java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        // Opaque base: the bars (and any transparent pixel of the source) must not show
+        // what is behind the display. The renderer then only needs a single quad.
+        g.setColor(new java.awt.Color(clearColor, true));
+        g.fillRect(0, 0, width, height);
         if (fit == Fit.STRETCH || sourceWidth <= 0 || sourceHeight <= 0) {
             g.drawImage(src, 0, 0, width, height, null);
         } else {

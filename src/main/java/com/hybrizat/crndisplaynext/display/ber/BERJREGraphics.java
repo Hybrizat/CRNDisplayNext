@@ -34,7 +34,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsDisplaySettings> {
 
-    private static final DLColor BG = DLColor.fromInt(0xFF1a1a2e);
+    private static final DLColor BG = DLColor.fromInt(0xFF1A1A2E);
+    /** Same colour as {@link #BG}, used to bake the base layer into the texture. */
+    private static final int BG_ARGB = 0xFF1A1A2E;
     /**
      * A holder plus the last client tick in which its display was confirmed alive
      * (CRN called tick/render/update for this exact block entity instance).
@@ -101,11 +103,12 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
         int texW = quadW * TEX_DENSITY;
         int texH = quadH * TEX_DENSITY;
 
-        RenderUtils.fillColor(graphics,
-            new Vector3f(M, M, 0.01f), quadW, quadH, BG, facing);
-
-        if (url.isBlank()) { logThrottled("[Gfx] render: url blank"); return; }
-        if (CRNDisplayNextMod.LOGGER.isDebugEnabled()) CRNDisplayNextMod.LOGGER.debug("[Gfx] render: url='{}'", url);
+        if (url.isBlank()) {
+            RenderUtils.fillColor(graphics,
+                new Vector3f(M, M, 0.01f), quadW, quadH, BG, facing);
+            logThrottled("[Gfx] render: url blank");
+            return;
+        }        if (CRNDisplayNextMod.LOGGER.isDebugEnabled()) CRNDisplayNextMod.LOGGER.debug("[Gfx] render: url='{}'", url);
 
         Entry entry = holders.get(key);
         if (entry != null && entry.be != be) {
@@ -126,12 +129,24 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
         }
         if (entry != null) entry.touch();
         DynamicTextureHolder h = entry != null ? entry.holder : null;
+        boolean ready = h != null && h.isReady();
+        if (!ready) {
+            // No image yet: only the base layer. Once the image is ready the base is
+            // baked into its texture, so the display draws a single quad — two
+            // overlapping quads 0.01 apart cannot be depth-separated at a distance and
+            // flicker against each other.
+            RenderUtils.fillColor(graphics,
+                new Vector3f(M, M, 0.01f), quadW, quadH, BG, facing);
+        }
         if (h != null) {
             // Fit changes rescale the image, so the already-decoded pixels are stale:
             // ask the server for the same URL again (it answers from its cache).
-            boolean fitChanged = h.setFit(cfg.cropToFill()
-                ? DynamicTextureHolder.Fit.COVER
-                : DynamicTextureHolder.Fit.CONTAIN);
+            h.setClearColor(BG_ARGB);
+            boolean fitChanged = h.setFit(switch (cfg.getFit()) {
+                case COVER -> DynamicTextureHolder.Fit.COVER;
+                case STRETCH -> DynamicTextureHolder.Fit.STRETCH;
+                default -> DynamicTextureHolder.Fit.CONTAIN;
+            });
             if (fitChanged) {
                 pendingUrls.remove(key);
                 failedUrls.remove(key);

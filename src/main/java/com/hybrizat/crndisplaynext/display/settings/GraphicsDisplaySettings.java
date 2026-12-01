@@ -37,12 +37,10 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
     public static final String GUI_LINE_IMAGE_URL_NAME = "crndisplaynext_image_url";
 
     private String imageUrl = "";
-    /**
-     * false = keep the image's aspect ratio and letterbox it (default), true =
-     * crop it to fill the display. Stretching is never desirable, so it is not
-     * offered.
-     */
-    private boolean cropToFill = false;
+    /** How the source image is mapped onto the display. */
+    public enum ImageFit { CONTAIN, COVER, STRETCH }
+
+    private ImageFit fit = ImageFit.CONTAIN;
 
     public GraphicsDisplaySettings() {
         this.fontColor = DLColor.fromInt(0xFF3b82f6);
@@ -51,21 +49,37 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
 
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String u) { this.imageUrl = u == null ? "" : u; }
-    public boolean cropToFill() { return cropToFill; }
-    public void setCropToFill(boolean b) { this.cropToFill = b; }
+    public boolean cropToFill() { return fit == ImageFit.COVER; }
+    public ImageFit getFit() { return fit; }
+    public void setFit(ImageFit f) { this.fit = f == null ? ImageFit.CONTAIN : f; }
+    /** Cycles CONTAIN → COVER → STRETCH, for the single settings button. */
+    public ImageFit nextFit() {
+        setFit(switch (fit) {
+            case CONTAIN -> ImageFit.COVER;
+            case COVER -> ImageFit.STRETCH;
+            case STRETCH -> ImageFit.CONTAIN;
+        });
+        return fit;
+    }
 
     @Override
     public void serializeNbt(CompoundTag tag) {
         super.serializeNbt(tag);
         tag.putString("imgUrl", imageUrl);
-        tag.putBoolean("imgCrop", cropToFill);
+        tag.putByte("imgFit", (byte) fit.ordinal());
     }
 
     @Override
     public void deserializeNbt(CompoundTag tag) {
         super.deserializeNbt(tag);
         imageUrl = tag.getString("imgUrl");
-        cropToFill = tag.getBoolean("imgCrop");
+        // "imgCrop" was the two-state predecessor; keep old displays on cover.
+        if (tag.contains("imgFit")) {
+            int i = tag.getByte("imgFit");
+            fit = i >= 0 && i < ImageFit.values().length ? ImageFit.values()[i] : ImageFit.CONTAIN;
+        } else if (tag.contains("imgCrop")) {
+            fit = tag.getBoolean("imgCrop") ? ImageFit.COVER : ImageFit.CONTAIN;
+        }
     }
 
     @Override
@@ -76,7 +90,7 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
             imageUrl = o.getImageUrl();
         }
         if (oldSettings instanceof GraphicsDisplaySettings o) {
-            cropToFill = o.cropToFill();
+            fit = o.getFit();
         }
     }
 
@@ -115,21 +129,28 @@ public class GraphicsDisplaySettings extends BasicDisplaySettings {
             return false;
         });
 
-        // Aspect handling. Default keeps the whole image visible; ticking this crops
-        // the overflow instead, so a photo can fill a wide board without bars.
+        // Aspect handling: one button cycling the three modes, so the current mode is
+        // always readable without a second control.
         DLPanel fitLine = container.addLine("crndisplaynext_image_fit");
-        DLCheckBox crop = new DLCheckBox(0, 0, 0, CreateButton.HEIGHT);
-        crop.text.set(TextUtils.translate("gui.crndisplaynext.image_crop"));
-        crop.checked.set(cropToFill);
-        crop.layoutContraint.set(FlowLayout.FlowConstraint.FILL);
-        crop.tooltip.set(new DLTooltip(List.of(
-            TextUtils.translate("gui.crndisplaynext.image_crop"),
-            TextUtils.translate("gui.crndisplaynext.image_crop.description")), 220));
-        crop.addEventListener(DLToggleButton.CheckedChangedEvent.class, (s, e) -> {
-            setCropToFill(e.checked());
+        DLButton fitButton = fitLine.addComponent(new DLButton(0, 0, 110, CreateButton.HEIGHT));
+        fitButton.text.set(fitLabel(fit));
+        fitButton.tooltip.set(new DLTooltip(List.of(
+            TextUtils.translate("gui.crndisplaynext.image_fit"),
+            TextUtils.translate("gui.crndisplaynext.image_fit.description")), 240));
+        fitButton.layoutContraint.set(FlowLayout.FlowConstraint.FILL);
+        fitButton.addEventListener(DLGuiStandardEvents.ClickEvent.class, (s, e) -> {
+            fitButton.text.set(fitLabel(nextFit()));
             return false;
         });
-        fitLine.addComponent(crop);
+    }
+
+    private static net.minecraft.network.chat.Component fitLabel(ImageFit f) {
+        String key = switch (f) {
+            case COVER -> "gui.crndisplaynext.image_fit.cover";
+            case STRETCH -> "gui.crndisplaynext.image_fit.stretch";
+            default -> "gui.crndisplaynext.image_fit.contain";
+        };
+        return TextUtils.translate(key);
     }
 
     /**
