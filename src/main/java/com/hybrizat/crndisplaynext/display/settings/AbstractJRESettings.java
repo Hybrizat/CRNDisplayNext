@@ -64,6 +64,12 @@ public abstract class AbstractJRESettings extends BasicDisplaySettings
      * service actually calls.</p>
      */
     protected boolean          showStopovers         = false;
+    /**
+     * Whether a loop service names a major station instead of the point where the
+     * timetable wraps. On an A-B-C-D-A run the section terminus is A — the station the
+     * train has just left — so a departure board would read "A方面" for every row.
+     */
+    protected boolean          showMajorStation       = true;
 
     protected AbstractJRESettings(DLColor defaultFont, DLColor defaultBack) {
         this.fontColor = defaultFont;
@@ -95,6 +101,8 @@ public abstract class AbstractJRESettings extends BasicDisplaySettings
     public boolean isAutoDestWidth()        { return destWidth == WIDTH_AUTO; }
     public boolean showStopovers()                  { return showStopovers; }
     public void setShowStopovers(boolean b)        { showStopovers = b; }
+    public boolean showMajorStation()               { return showMajorStation; }
+    public void setShowMajorStation(boolean b)     { showMajorStation = b; }
 
     // ── GUI helpers ───────────────────────────────────────────────────────
     protected void buildSharedGui(GuiBuilderContext context) {
@@ -104,7 +112,26 @@ public abstract class AbstractJRESettings extends BasicDisplaySettings
         buildTrainTextModeGui(context);
         buildShowColorGui(context);
         buildShowStopoversGui(context);
+        buildShowMajorStationGui(context);
         buildWidthGui(context);
+    }
+
+    private void buildShowMajorStationGui(GuiBuilderContext context) {
+        DLPanel line = context.container().addLine("crndisplaynext.jre_show_major_station");
+        DLCheckBox box = new DLCheckBox(0, 0, 0, CreateButton.HEIGHT);
+        box.text.set((Component) TextUtils.translate("gui." + CRNDisplayNextMod.MOD_ID + ".jre_show_major_station"));
+        box.checked.set(showMajorStation);
+        box.layoutContraint.set(FlowLayout.FlowConstraint.FILL);
+        box.tooltip.set(new de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLTooltip(
+            java.util.List.of(
+                TextUtils.translate("gui." + CRNDisplayNextMod.MOD_ID + ".jre_show_major_station"),
+                TextUtils.translate("gui." + CRNDisplayNextMod.MOD_ID + ".jre_show_major_station.description")),
+            220));
+        box.addEventListener(DLToggleButton.CheckedChangedEvent.class, (s, e) -> {
+            setShowMajorStation(e.checked());
+            return false;
+        });
+        line.addComponent(box);
     }
 
     private void buildShowStopoversGui(GuiBuilderContext context) {
@@ -194,6 +221,7 @@ public abstract class AbstractJRESettings extends BasicDisplaySettings
             setTrainTextWidth(s.getTrainTextWidth());
             setDestWidth(s.getDestWidth());
             setShowStopovers(s.showStopovers());
+            setShowMajorStation(s.showMajorStation());
         }
     }
 
@@ -209,6 +237,7 @@ public abstract class AbstractJRESettings extends BasicDisplaySettings
         nbt.putByte(NBT_TRAIN_TEXT_WIDTH, trainTextWidth);
         nbt.putByte(NBT_DEST_WIDTH,      destWidth);
         nbt.putBoolean(NBT_SHOW_STOPOVERS, showStopovers);
+        nbt.putBoolean("JRE_ShowMajorStation", showMajorStation);
     }
 
     @Override
@@ -222,5 +251,6 @@ public abstract class AbstractJRESettings extends BasicDisplaySettings
         if (nbt.contains(NBT_TRAIN_TEXT_WIDTH))          trainTextWidth = nbt.getByte(NBT_TRAIN_TEXT_WIDTH);
         if (nbt.contains(NBT_DEST_WIDTH))                destWidth     = nbt.getByte(NBT_DEST_WIDTH);
         if (nbt.contains(NBT_SHOW_STOPOVERS))         showStopovers = nbt.getBoolean(NBT_SHOW_STOPOVERS);
+        if (nbt.contains("JRE_ShowMajorStation"))      showMajorStation = nbt.getBoolean("JRE_ShowMajorStation");
     }
 }

@@ -42,8 +42,8 @@ public final class ThroughTerminusCache {
     /** Minimum ticks between two request packets, whatever else happens. */
     private static final int REQUEST_INTERVAL_TICKS = 10;
 
-    private record Key(UUID trainId, UUID sessionId) {}
-    private record Cached(String name, long expiresAt) {}
+    private record Key(UUID trainId, UUID sessionId, int entryIndex) {}
+    private record Cached(String name, String major, long expiresAt) {}
 
     private static final Map<Key, Cached> CACHE = new ConcurrentHashMap<>();
     /**
@@ -75,8 +75,23 @@ public final class ThroughTerminusCache {
      * {@link #accept} overwrites the entry with whatever the server now says.</p>
      */
     public static String terminusOf(BoardEntry entry) {
-        Cached cached = CACHE.get(new Key(entry.trainId(), entry.sessionId()));
+        Cached cached = CACHE.get(keyOf(entry));
         return cached == null ? null : cached.name();
+    }
+
+    /**
+     * A station round the loop to show instead of the terminus, or {@code null} for a
+     * normal run (and while the answer has never arrived). Empty answers from the server
+     * are cached as {@code ""} so a non-loop train stops being asked about.
+     */
+    public static String majorOf(BoardEntry entry) {
+        Cached cached = CACHE.get(keyOf(entry));
+        return cached == null || cached.major() == null || cached.major().isBlank() ? null : cached.major();
+    }
+
+    /** The answer depends on which call the row is, so the call is part of the key. */
+    private static Key keyOf(BoardEntry entry) {
+        return new Key(entry.trainId(), entry.sessionId(), entry.entryIndex());
     }
 
     /**
@@ -90,7 +105,7 @@ public final class ThroughTerminusCache {
         Map<Key, RequestThroughTerminusPayload.TrainCall> due = new LinkedHashMap<>();
         for (BoardEntry entry : entries) {
             if (entry == null) continue;
-            Key key = new Key(entry.trainId(), entry.sessionId());
+            Key key = keyOf(entry);
             Cached cached = CACHE.get(key);
             if (cached != null && cached.expiresAt() > now) continue;
             // Keep the call of the first row that needs it; `arrived` is per train, not
@@ -114,7 +129,7 @@ public final class ThroughTerminusCache {
             }
             Set<Key> asked = new HashSet<>();
             for (RequestThroughTerminusPayload.TrainCall call : calls) {
-                asked.add(new Key(call.trainId(), call.sessionId()));
+                asked.add(new Key(call.trainId(), call.sessionId(), call.entryIndex()));
             }
             lastAsked = asked;
             PacketDistributor.sendToServer(new RequestThroughTerminusPayload(calls));
@@ -142,8 +157,8 @@ public final class ThroughTerminusCache {
         StringBuilder names = new StringBuilder();
         for (ThroughTerminusPayload.Result result : results) {
             if (result == null || result.name() == null || result.name().isBlank()) continue;
-            Key key = new Key(result.trainId(), result.sessionId());
-            CACHE.put(key, new Cached(result.name(), expiresAt));
+            Key key = new Key(result.trainId(), result.sessionId(), result.entryIndex());
+            CACHE.put(key, new Cached(result.name(), result.major(), expiresAt));
             answered.add(key);
             stored++;
             if (stored <= 8) names.append(stored > 1 ? ", " : "").append(result.name());

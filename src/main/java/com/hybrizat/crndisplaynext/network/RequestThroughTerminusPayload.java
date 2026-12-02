@@ -6,6 +6,7 @@ import de.mrjulsen.crn.api.core.StopVisitState;
 import de.mrjulsen.crn.api.core.snapshot.BoardEntry;
 import de.mrjulsen.crn.api.core.snapshot.JourneySnapshot;
 import com.hybrizat.crndisplaynext.train.RouteResolver;
+import de.mrjulsen.crn.api.core.ref.StationRef;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -42,7 +43,7 @@ public record RequestThroughTerminusPayload(List<TrainCall> calls) implements Cu
      * departure board entry describes the section <em>that call</em> belongs to, not the
      * section the train happens to be running at the moment the board is drawn.</p>
      */
-    public record TrainCall(UUID trainId, UUID sessionId, int sectionIndex, boolean arrived) {}
+    public record TrainCall(UUID trainId, UUID sessionId, int sectionIndex, int entryIndex, boolean arrived) {}
 
     public static final Type<RequestThroughTerminusPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(CRNDisplayNextMod.MOD_ID, "request_through_terminus"));
@@ -57,6 +58,7 @@ public record RequestThroughTerminusPayload(List<TrainCall> calls) implements Cu
                 out.writeUUID(call.trainId());
                 out.writeUUID(call.sessionId());
                 out.writeVarInt(call.sectionIndex());
+                out.writeVarInt(call.entryIndex());
                 out.writeBoolean(call.arrived());
             }
         },
@@ -64,7 +66,7 @@ public record RequestThroughTerminusPayload(List<TrainCall> calls) implements Cu
             int size = Math.min(in.readVarInt(), MAX_CALLS);
             List<TrainCall> calls = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
-                calls.add(new TrainCall(in.readUUID(), in.readUUID(), in.readVarInt(), in.readBoolean()));
+                calls.add(new TrainCall(in.readUUID(), in.readUUID(), in.readVarInt(), in.readVarInt(), in.readBoolean()));
             }
             return new RequestThroughTerminusPayload(List.copyOf(calls));
         });
@@ -128,7 +130,12 @@ public record RequestThroughTerminusPayload(List<TrainCall> calls) implements Cu
                 skipped.add(id + ":no-terminus");
                 continue;
             }
-            results.add(new ThroughTerminusPayload.Result(call.trainId(), call.sessionId(), terminus.displayName()));
+            // A loop names a station round the loop rather than the point it wraps at.
+            // Computed here because the station tags it ranks by are server-only; the
+            // client shows it only when the display asks for a major station.
+            StationRef major = RouteResolver.majorStationAhead(journey, call.entryIndex());
+            results.add(new ThroughTerminusPayload.Result(call.trainId(), call.sessionId(),
+                call.entryIndex(), terminus.displayName(), major == null ? "" : major.displayName()));
             // What CRN itself would have named for the same call, so the two can be
             // compared: SectionSnapshot.destination() is the raw section terminus, is not
             // filtered against the station blacklist, and for a through section is the
@@ -150,6 +157,6 @@ public record RequestThroughTerminusPayload(List<TrainCall> calls) implements Cu
     /** Convenience for building a call from a board entry. */
     public static TrainCall of(BoardEntry entry) {
         return new TrainCall(entry.trainId(), entry.sessionId(), entry.sectionIndex(),
-            entry.visitState() == StopVisitState.CURRENT);
+            entry.entryIndex(), entry.visitState() == StopVisitState.CURRENT);
     }
 }

@@ -34,6 +34,8 @@ public record TrainView(
     TrainJourneyStage stage,
     boolean waiting,
     boolean cancelled,
+    /** Whether the timetable starts over at the end, i.e. the run is a loop. */
+    boolean cyclic,
     String trainName,
     /** 種別 — the category worked under, or empty when none is configured. */
     String categoryName,
@@ -129,6 +131,7 @@ public record TrainView(
             be.getStage(),
             waiting,
             train.isCancelled(),
+            journey != null && journey.cyclic(),
             train.trainName(),
             train.category().name(),
             train.category().color(),
@@ -195,6 +198,9 @@ public record TrainView(
     private static List<StopView> route(JourneySnapshot journey, RouteResolver.Route route, boolean waiting) {
         List<StopView> out = new ArrayList<>();
         if (journey == null || route == null || route.isEmpty()) return out;
+        // A loop is shown as one whole turn, not as the section slice: slicing it would
+        // start and end at the cut station and the ring would never close.
+        if (journey.cyclic()) return loopRoute(journey, waiting);
         List<StopSnapshot> all = journey.stops();
         int currentIndex = journey.currentStopIndex();
         int end = Math.min(route.endIndex(), all.size() - 1);
@@ -214,5 +220,42 @@ public record TrainView(
             out.add(stop(journey, s, state));
         }
         return out;
+    }
+
+    /**
+     * One full turn of a loop, in schedule order.
+     *
+     * <p>A cyclic timetable normally writes its first station again as the last entry.
+     * Keeping it would put the same station at both ends of the ring and leave no room
+     * for the last real stop, so the closing duplicate is dropped. State still comes
+     * from the schedule index, which is what makes the arc the train has already
+     * covered render greyed even though the list wraps.</p>
+     */
+    private static List<StopView> loopRoute(JourneySnapshot journey, boolean waiting) {
+        List<StopSnapshot> all = journey.stops();
+        int n = all.size();
+        if (n == 0) return List.of();
+        int last = n - 1;
+        if (n > 1 && sameStation(all.get(last).station(), all.get(0).station())) last--;
+
+        int currentIndex = journey.currentStopIndex();
+        List<StopView> out = new ArrayList<>(last + 1);
+        for (int i = 0; i <= last; i++) {
+            StopVisitState state;
+            if (currentIndex < 0 || i > currentIndex) {
+                state = StopVisitState.UPCOMING;
+            } else if (i < currentIndex) {
+                state = StopVisitState.PASSED;
+            } else {
+                state = waiting ? StopVisitState.CURRENT : StopVisitState.UPCOMING;
+            }
+            out.add(stop(journey, all.get(i), state));
+        }
+        return out;
+    }
+
+    private static boolean sameStation(StationRef a, StationRef b) {
+        if (a == null || b == null) return false;
+        return a.displayName().equals(b.displayName()) && a.name().equals(b.name());
     }
 }

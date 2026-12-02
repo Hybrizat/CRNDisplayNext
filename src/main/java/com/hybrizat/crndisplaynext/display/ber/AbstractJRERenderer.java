@@ -438,7 +438,12 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
         // 直通区段 is the HANDOVER station (the next section's first stop) rather than
         // where the train ends up. Prefer the resolved through terminus so this board
         // agrees with the same train's front/side/VIS displays.
-        String destination = ThroughTerminusCache.terminusOf(stop.getStationData().raw());
+        String destination = settings.showMajorStation()
+            ? ThroughTerminusCache.majorOf(stop.getStationData().raw())
+            : null;
+        if (destination == null || destination.isBlank()) {
+            destination = ThroughTerminusCache.terminusOf(stop.getStationData().raw());
+        }
         if (destination == null || destination.isBlank()) {
             destination = stop.getStationData().getDestination();
         }

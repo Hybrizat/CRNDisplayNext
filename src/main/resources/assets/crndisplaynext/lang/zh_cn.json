@@ -23,6 +23,8 @@
   "enum.crndisplaynext.jre_train_text_mode.line_name": "线路名称",
   "gui.crndisplaynext.jre_show_color": "显示颜色背景",
   "gui.crndisplaynext.jre_show_stopovers": "显示经由站",
+  "gui.crndisplaynext.jre_show_major_station": "主要经由显示",
+  "gui.crndisplaynext.jre_show_major_station.description": "环线时刻表中，行先改为显示环线上较重要的车站（车站标签内站点越多越重要），而不是折返点（也就是刚驶离的那一站）。仅对环线生效。",
   "gui.crndisplaynext.jre.stopovers_suffix": "经由",
   "gui.crndisplaynext.jre_train_text_width": "列车文字宽度",
   "gui.crndisplaynext.jre_train_text_width.description": "列车名/类别栏宽度，-1为自动",

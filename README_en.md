@@ -41,6 +41,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 - Optional 経由 (via) stations
 - The platform display can show ← / → direction arrows: each row is matched against the left/right filter by the platform (or station name) it calls at, with `*` wildcards; leave a filter empty and that side draws nothing
 - When a train is late the time cell alternates between the timetable time and “遅れN分” every 4 seconds; on boards more than one block tall a scrolling caption along the bottom names the delay and its cause. The data comes straight from CRN's `BoardEntry`, with no server request. The caption only takes a row while something is late
+- On a loop timetable the destination becomes a major station ("Major Station Destination", on by default): the most important stop in the forward half of the loop, ranked by station-tag size, instead of the wrap point. Without tag data the middle of the loop is used
 
 ### Destination Indicators
 
@@ -55,6 +56,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 - Upper part: category block, destination, current / next station, time; “show line color” decides whether the upper band is line- or category-coloured (line by default; the category badge always keeps the category colour)
 - Lower part: route ribbon, colour-banded per section; the pointer marks the current station while dwelling, and a green arrow points at the station ahead while running
 - Long station names shrink to the vertical space available instead of being clipped
+- A loop timetable (cyclic) switches to the ring layout and draws one turn only: a repeated closing station is deduplicated and the arc already covered stays greyed
 - Stations already passed are greyed out, and nothing is projected into the next cycle
 - Toggles for line colour, do-not-board text, connections, on-board stats and carriage index
 

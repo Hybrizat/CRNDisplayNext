@@ -6,7 +6,9 @@ import de.mrjulsen.crn.api.core.snapshot.SectionSnapshot;
 import de.mrjulsen.crn.api.core.snapshot.StopSnapshot;
 import de.mrjulsen.crn.data.settings.GlobalSettings;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Works out which stretch of a train's run a display should show, honouring CRN's
@@ -108,6 +110,70 @@ public final class RouteResolver {
     public static StationRef terminusOfSection(JourneySnapshot journey, int sectionIndex) {
         if (journey == null || sectionIndex < 0) return null;
         return terminusOfSection(journey, journey.section(sectionIndex).orElse(null));
+    }
+
+    /**
+     * A station to name as the destination of a loop service.
+     *
+     * <p>On an A-B-C-D-A timetable the section's terminus is A, which is also the station
+     * the train has just left, so every row of a departure board would read "A方面".
+     * Yamanote-style displays name a station further round instead. This picks the most
+     * important station in the forward half of the loop, where "important" is the size of
+     * the station's 车站标签 — how many physical stations it groups, so a large
+     * interchange scores higher than a single-platform stop. Without any tag information
+     * every station scores 1 and the middle of the loop wins, which is still a usable
+     * answer rather than the wrap point.</p>
+     *
+     * @param entryIndex the call's {@code BoardEntry.entryIndex()}
+     * @return the station, or {@code null} when the run is not cyclic or cannot be read
+     */
+    public static StationRef majorStationAhead(JourneySnapshot journey, int entryIndex) {
+        if (journey == null || !journey.cyclic()) return null;
+        List<StopSnapshot> all = journey.stops();
+        int n = all.size();
+        if (n < 3) return null;
+
+        int pos = -1;
+        for (int i = 0; i < n; i++) {
+            if (all.get(i).entryIndex() == entryIndex) { pos = i; break; }
+        }
+        if (pos < 0) return null;
+
+        Map<String, Integer> importance = stationImportance();
+        // Never name the next stop, and never name anything more than half a loop away.
+        int limit = Math.max(2, n / 2);
+        StationRef best = null;
+        int bestScore = Integer.MIN_VALUE;
+        int bestStep = -1;
+        for (int step = 1; step <= limit; step++) {
+            StationRef station = all.get((pos + step) % n).station();
+            if (station == null || !station.isKnown() || isBlacklisted(station)) continue;
+            int score = importance.getOrDefault(station.displayName(), 1);
+            // Bigger wins; on a tie the one further ahead, so the name is not the
+            // station next door.
+            if (score > bestScore || (score == bestScore && step > bestStep)) {
+                best = station;
+                bestScore = score;
+                bestStep = step;
+            }
+        }
+        return best;
+    }
+
+    /** Station (and tag) name → number of stations in its tag, from the server settings. */
+    private static Map<String, Integer> stationImportance() {
+        if (!GlobalSettings.hasInstance()) return Map.of();
+        try {
+            Map<String, Integer> out = new HashMap<>();
+            for (var tag : GlobalSettings.getInstance().getAllStationTags()) {
+                int size = tag.getAllStationNames().size();
+                if (tag.getTagName() != null) out.merge(tag.getTagName().get(), size, Math::max);
+                for (String station : tag.getAllStationNames()) out.merge(station, size, Math::max);
+            }
+            return out;
+        } catch (Exception e) {
+            return Map.of();
+        }
     }
 
     /** The terminus of the through group that starts at the given section. */

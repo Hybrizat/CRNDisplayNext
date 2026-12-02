@@ -23,8 +23,9 @@ import java.util.UUID;
  */
 public record ThroughTerminusPayload(List<Result> results) implements CustomPacketPayload {
 
-    /** @param name the terminus station's display name, never blank */
-    public record Result(UUID trainId, UUID sessionId, String name) {}
+    /** @param name the terminus station's display name, never blank
+     *  @param major a station round the loop to name instead, or empty for a normal run */
+    public record Result(UUID trainId, UUID sessionId, int entryIndex, String name, String major) {}
 
     public static final Type<ThroughTerminusPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(CRNDisplayNextMod.MOD_ID, "through_terminus"));
@@ -38,14 +39,17 @@ public record ThroughTerminusPayload(List<Result> results) implements CustomPack
             for (Result result : payload.results()) {
                 out.writeUUID(result.trainId());
                 out.writeUUID(result.sessionId());
+                out.writeVarInt(result.entryIndex());
                 out.writeUtf(result.name(), MAX_NAME_LENGTH);
+                out.writeUtf(result.major() == null ? "" : result.major(), MAX_NAME_LENGTH);
             }
         },
         in -> {
             int size = Math.min(in.readVarInt(), RequestThroughTerminusPayload.MAX_CALLS);
             List<Result> results = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
-                results.add(new Result(in.readUUID(), in.readUUID(), in.readUtf(MAX_NAME_LENGTH)));
+                results.add(new Result(in.readUUID(), in.readUUID(), in.readVarInt(),
+                    in.readUtf(MAX_NAME_LENGTH), in.readUtf(MAX_NAME_LENGTH)));
             }
             return new ThroughTerminusPayload(List.copyOf(results));
         });

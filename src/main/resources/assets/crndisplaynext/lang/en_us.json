@@ -23,6 +23,8 @@
   "enum.crndisplaynext.jre_train_text_mode.line_name": "Line",
   "gui.crndisplaynext.jre_show_color": "Show Color Background",
   "gui.crndisplaynext.jre_show_stopovers": "Show Stopover Stations",
+  "gui.crndisplaynext.jre_show_major_station": "Major Station Destination",
+  "gui.crndisplaynext.jre_show_major_station.description": "On a loop timetable, name a more important station round the loop (a station whose tag groups more stations) instead of the wrap point, which is the station the train just left. Loop services only.",
   "gui.crndisplaynext.jre.stopovers_suffix": "via",
   "gui.crndisplaynext.jre_train_text_width": "Train Text Width",
   "gui.crndisplaynext.jre_train_text_width.description": "Width of train name/category column. -1 = auto",

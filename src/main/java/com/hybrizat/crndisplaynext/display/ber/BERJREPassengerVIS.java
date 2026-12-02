@@ -268,7 +268,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             stnName,
             timeStr, ribbon));
 
-        lower(g, stops, cfg.circularMode(), ribbon, d.waiting());
+        lower(g, stops, cfg.circularMode() || d.cyclic(), ribbon, d.waiting());
     }
 
     /** CRN colour to AWT, falling back when the line/category has no colour of its own. */
