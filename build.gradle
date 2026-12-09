@@ -88,8 +88,8 @@ dependencies {
     runtimeOnly "net.createmod.ponder:ponder-neoforge:1.0.82+mc1.21.1"
 
     //CRN 和 DragonLib
-    compileOnly "de.mrjulsen.crn:createrailwaysnavigator-neoforge:1.21.1-beta-0.10.0-C6"
-    runtimeOnly "de.mrjulsen.crn:createrailwaysnavigator-neoforge:1.21.1-beta-0.10.0-C6"
+    compileOnly "maven.modrinth:create-railways-navigator:0.10.1-beta+1.21.1-neoforge"
+    runtimeOnly "maven.modrinth:create-railways-navigator:0.10.1-beta+1.21.1-neoforge"
     compileOnly "de.mrjulsen.mcdragonlib:dragonlib-neoforge:1.21.1-beta-3.0.28"
     runtimeOnly "de.mrjulsen.mcdragonlib:dragonlib-neoforge:1.21.1-beta-3.0.28"
     compileOnly("com.simibubi.create:create-1.21.1:6.0.10-280:slim") { transitive = false }

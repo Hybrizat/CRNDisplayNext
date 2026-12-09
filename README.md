@@ -72,7 +72,7 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 ## 模组依赖
 
 - Create 6.0.10
-- Create: Railways Navigator beta 0.10.0 C6
+- Create: Railways Navigator beta 0.10.1（建议；0.10.0 亦可运行，但没有下述修复）
 - DragonLib beta 3.0.28
 
 *只在以上模组版本中测试，不保证其他版本的兼容性*
@@ -113,7 +113,7 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 
 ## 从 0.2.2 升级
 
-0.3.0 起要求 **CRN 0.10.0-C6**。仍在使用 CRN 0.9.x 的用户请留在 0.2.2。
+0.3.0 起要求 **CRN 0.10.0-C6 或更高**。仍在使用 CRN 0.9.x 的用户请留在 0.2.2。建议使用 0.10.1：它修复了黑名单被忽略、优先行先失效等问题，本站台/站厅电显对黑名单的兜底仍然保留。
 
 - 不再使用 Mixin，改为只调用 CRN 的公开 API
 - 移除「隐藏技术停车」，请改用 CRN 原生的通过站／技术停车设置

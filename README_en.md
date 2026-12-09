@@ -72,7 +72,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 ## Mod Dependencies
 
 - Create 6.0.10
-- Create: Railways Navigator beta 0.10.0 C6
+- Create: Railways Navigator beta 0.10.1 (recommended; 0.10.0 still runs, but without the fixes listed below)
 - DragonLib beta 3.0.28
 
 *Only tested with the above mod versions; compatibility with other versions is not guaranteed.*
@@ -113,7 +113,7 @@ Resolution order:
 
 ## Upgrading from 0.2.2
 
-0.3.0 requires **CRN 0.10.0-C6**. If you are still on CRN 0.9.x, please stay on 0.2.2.
+0.3.0 requires **CRN 0.10.0-C6 or newer**. If you are still on CRN 0.9.x, please stay on 0.2.2. 0.10.1 is recommended: it fixes blacklisted stations being ignored and priority destinations not working, while this mod's own blacklist fallback remains in place.
 
 - Mixins are no longer used; the mod now only calls CRN's public API
 - "Hide technical stops" has been removed — use CRN's own pass-through / technical stop settings instead
