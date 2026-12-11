@@ -41,6 +41,10 @@ side = "BOTH"
 # Create: Train Navigator
 modId = "createrailwaysnavigator"
 type = "required"
-versionRange = "*"
+# 0.10.0 is the oldest release this mod runs on: the 0.9.x API is gone.
+# Note CRN's version strings are not consistent between releases — 0.10.0 is
+# "1.21.1-beta-0.10.0-C6" while 0.10.1 is "0.10.1-beta" — so this range accepts both,
+# and also (harmlessly, but unavoidably) matches the old 1.21.1-beta-0.9.x strings.
+versionRange = "[0.10.0,)"
 ordering = "AFTER"
 side = "BOTH"
