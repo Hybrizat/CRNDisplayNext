@@ -35,21 +35,23 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 
 ### Departure Boards
 
+- Platform and concourse boards use a three-colour LED dot matrix, with amber destinations by default, green scheduled times and red delay notices
 - Train text can be the train name, the train category or the line name
 - Category / line colour background (optional)
-- Time format, showing the same train multiple times, and per-column widths (`-1` = auto, aligned to the widest text on the whole board)
-- Optional 経由 (via) stations
+- Supports time formats, repeated departures for the same train and per-column widths. Set a width to `-1` to allocate it from the board size or `0` to hide that column
+- Narrow panels use two or three lines per departure and show fewer departures at once. Narrow concourse panels display the platform number on its own
+- Optional via stations scroll in their own area on wide boards or within the destination column on narrower boards
 - The platform display can show ← / → direction arrows: each row is matched against the left/right filter by the platform (or station name) it calls at, with `*` wildcards; leave a filter empty and that side draws nothing
 - When a train is late the time cell alternates between the timetable time and “遅れN分” every 4 seconds; on boards more than one block tall a scrolling caption along the bottom names the delay and its cause. The data comes straight from CRN's `BoardEntry`, with no server request. The caption only takes a row while something is late
-- On a loop timetable the destination becomes a major station ("Major Station Destination", on by default): the most important stop in the forward half of the loop, ranked by station-tag size, instead of the wrap point. Without tag data the middle of the loop is used
+- Regular services show the destination name. With "Major Station Destination" enabled on a loop, the board displays the direction of a major stop in the forward half of the loop. It ranks stops by station-tag size and uses the midpoint when no tags are available
 
 ### Destination Indicators
 
-- **Front**: the left block shows the train category while the train is standing and the line name while it is running; the B column can show either the destination or the line name, and stays empty when it would repeat the left block
-- **Side**: the left block always names the line and never changes when the train comes to a stand
-  - Next Stop (2-row): line name on the left, destination top right, 次は ○○ bottom right
-  - Destination: line name + destination
-  - Line name: the line name fills the whole display
+- **Front** uses an E233-style full-colour LED matrix. The left cell shows the category throughout the run and falls back to the line name when the category is unset. The right cell can show the destination or the line name. A repeated line name is shown once
+- **Side** offers three layouts
+  - Next Stop (2-row) shows the category on the left, the destination at upper right and 次は ○○ at lower right
+  - Destination shows the category and destination
+  - Line name centres the line name
 
 ### Passenger VIS
 
@@ -118,7 +120,6 @@ Resolution order:
 - Mixins are no longer used; the mod now only calls CRN's public API
 - "Hide technical stops" has been removed — use CRN's own pass-through / technical stop settings instead
 - The destination is now the end of the current section, and the station blacklist is honoured
-- The side display's left block shows the line name instead of the train category
 - Helvetica Neue and Neue Frutiger World are no longer bundled (commercial faces); the clock now uses Liberation Sans and the station badge uses Noto Sans, and licensed users can restore the originals by dropping them into `crndisplaynext/fonts/`
 
 ---

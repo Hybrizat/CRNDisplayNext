@@ -3,6 +3,7 @@ package com.hybrizat.crndisplaynext.client;
 import com.hybrizat.crndisplaynext.CRNDisplayNextMod;
 import com.hybrizat.crndisplaynext.display.ber.BERJREGraphics;
 import com.hybrizat.crndisplaynext.display.ber.BERJREPassengerVIS;
+import com.hybrizat.crndisplaynext.display.ber.LedSurface;
 import com.hybrizat.crndisplaynext.train.ThroughTerminusCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -39,12 +40,14 @@ public final class TextureHolderSweeper {
         if (lastLevel != level) {
             lastLevel = level;
             ThroughTerminusCache.clear();
+            LedSurface.cleanup(true, clientTicks);
         }
         clientTicks++;
         if (++tickCounter % CLEANUP_INTERVAL_TICKS != 0) return;
         try {
             BERJREGraphics.cleanup();
             BERJREPassengerVIS.cleanup();
+            LedSurface.cleanup(false, clientTicks);
         } catch (Exception e) {
             CRNDisplayNextMod.LOGGER.warn("[GfxCleanup] texture holder cleanup failed", e);
         }

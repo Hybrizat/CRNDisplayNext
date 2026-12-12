@@ -146,7 +146,7 @@ public record TrainView(
             // journey.nextStop(). While it runs, the current stop already IS the station
             // being approached, so be.getNextStop() is the right one.
             Optional.ofNullable(waiting
-                ? (journey == null ? null : journey.nextStop().orElse(null))
+                ? nextDistinctLoopStop(journey)
                 : be.getNextStop().orElse(null))
                 .map(s -> stop(journey, s, StopVisitState.UPCOMING)).orElse(null),
             route(journey, route, waiting)
@@ -197,10 +197,11 @@ public record TrainView(
      */
     private static List<StopView> route(JourneySnapshot journey, RouteResolver.Route route, boolean waiting) {
         List<StopView> out = new ArrayList<>();
-        if (journey == null || route == null || route.isEmpty()) return out;
+        if (journey == null) return out;
         // A loop is shown as one whole turn, not as the section slice: slicing it would
         // start and end at the cut station and the ring would never close.
         if (journey.cyclic()) return loopRoute(journey, waiting);
+        if (route == null || route.isEmpty()) return out;
         List<StopSnapshot> all = journey.stops();
         int currentIndex = journey.currentStopIndex();
         int end = Math.min(route.endIndex(), all.size() - 1);
@@ -235,27 +236,41 @@ public record TrainView(
         List<StopSnapshot> all = journey.stops();
         int n = all.size();
         if (n == 0) return List.of();
-        int last = n - 1;
-        if (n > 1 && sameStation(all.get(last).station(), all.get(0).station())) last--;
-
         int currentIndex = journey.currentStopIndex();
-        List<StopView> out = new ArrayList<>(last + 1);
-        for (int i = 0; i <= last; i++) {
+        boolean repeatedHead = hasRepeatedHead(all);
+        int count = repeatedHead ? n - 1 : n;
+        boolean closingCall = repeatedHead && currentIndex == n - 1;
+        List<StopView> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            // Reuse the first marker for the closing call but use that call's own times.
+            int callIndex = closingCall && i == 0 ? currentIndex : i;
             StopVisitState state;
-            if (currentIndex < 0 || i > currentIndex) {
+            if (currentIndex < 0 || callIndex > currentIndex) {
                 state = StopVisitState.UPCOMING;
-            } else if (i < currentIndex) {
+            } else if (callIndex < currentIndex) {
                 state = StopVisitState.PASSED;
             } else {
                 state = waiting ? StopVisitState.CURRENT : StopVisitState.UPCOMING;
             }
-            out.add(stop(journey, all.get(i), state));
+            out.add(stop(journey, all.get(callIndex), state));
         }
         return out;
     }
 
-    private static boolean sameStation(StationRef a, StationRef b) {
-        if (a == null || b == null) return false;
-        return a.displayName().equals(b.displayName()) && a.name().equals(b.name());
+    private static StopSnapshot nextDistinctLoopStop(JourneySnapshot journey) {
+        if (journey == null) return null;
+        List<StopSnapshot> calls = journey.stops();
+        if (journey.cyclic() && calls.size() > 2 && journey.currentStopIndex() == calls.size() - 1
+            && hasRepeatedHead(calls)) {
+            return calls.get(1);
+        }
+        return journey.nextStop().orElse(null);
+    }
+
+    private static boolean hasRepeatedHead(List<StopSnapshot> stops) {
+        if (stops.size() < 2) return false;
+        StationRef first = stops.getFirst().station();
+        StationRef last = stops.getLast().station();
+        return first != null && last != null && first.isKnown() && first.name().equals(last.name());
     }
 }

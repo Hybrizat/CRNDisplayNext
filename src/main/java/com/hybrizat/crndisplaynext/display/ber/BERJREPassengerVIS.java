@@ -23,7 +23,6 @@ import de.mrjulsen.mcdragonlib.util.DLColor;
 import de.mrjulsen.mcdragonlib.util.time.DLTime;
 import de.mrjulsen.mcdragonlib.util.time.TimeContext;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -31,9 +30,11 @@ import org.joml.Vector3f;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.util.*;
 import java.util.List;
 import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * JRE Passenger VIS — E235-0 replica.
@@ -65,169 +66,95 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     /** Smallest size a vertical station name may shrink to before it is allowed to clip. */
     private static final int FONT_STOPS_MIN = 10;
 
-    enum Page { FULL_ROUTE, FIVE_STATION }
-    /**
-     * A holder plus the last client tick in which its display was confirmed alive
-     * (CRN called tick/render/update for this exact block entity instance).
-     */
     private static final class Entry {
-        AdvancedDisplayBlockEntity be; // re-bindable: same display, new BE after chunk reload
-        final DynamicTextureHolder holder;
+        final DynamicTextureHolder holder = new DynamicTextureHolder(SW, SH);
         int lastActive;
-        /** Signature of the data the canvas was last painted from. */
-        String sig = "";
-
-        Entry(AdvancedDisplayBlockEntity be, DynamicTextureHolder holder) {
-            this.be = be;
-            this.holder = holder;
-            this.lastActive = TextureHolderSweeper.clientTicks;
-        }
-
-        void touch() { lastActive = TextureHolderSweeper.clientTicks; }
+        int lastSample;
+        int lastPaint;
+        boolean circular;
+        TrainView view;
     }
     /** A display is considered dead after this many ticks without renderer activity. */
-    static final int STALE_AFTER_TICKS = 200;
+    private static final int STALE_AFTER_TICKS = 200;
     private static final Map<AdvancedDisplayBlockEntity, Entry> H = new IdentityHashMap<>();
-    private Page page = Page.FULL_ROUTE;
-    private long pageStart;
-    private int cw = 16, ch = 16;
-    /** Ticks between data-signature checks that can trigger a repaint. */
-    private int resyncCounter;
     private static final int RESYNC_INTERVAL_TICKS = 5;
-
-    @Override public void tick(Level lv, BlockPos pos, BlockState st,
-                                AdvancedDisplayBlockEntity be, AdvancedDisplayRenderInstance p) {
-        if (!be.isController()) return;
-        Entry e = H.get(be);
-        if (e != null && e.be == be) e.touch();
-        long t = ModUtils.getTransformedWorldTime();
-        if (t - pageStart >= getDisplaySettings(be).getPageIntervalSecs() * 20L) {
-            page = (page == Page.FULL_ROUTE) ? Page.FIVE_STATION : Page.FULL_ROUTE;
-            pageStart = t;
-        }
-        // Self-heal: repaint whenever the data behind the canvas no longer matches
-        // what it was painted from. The canvas is cached by position and deliberately
-        // survives block-entity recreation, so it can otherwise keep an arrangement
-        // from before a reload (e.g. a two-row route where the remaining stops now fit
-        // one row) until some unrelated CRN update happens to fire. Repainting on a
-        // data change makes the display converge no matter how it was reloaded.
-        if (++resyncCounter >= RESYNC_INTERVAL_TICKS) {
-            resyncCounter = 0;
-            Entry cur = H.get(be);
-            if (cur != null) {
-                cur.touch();
-                String sig = signature(be);
-                if (!sig.equals(cur.sig)) {
-                    cur.sig = sig;
-                    cur.be = be;
-                    repaint(cur, be, lv);
-                }
-            }
-        }
-    }
-
-    /** Cheap fingerprint of everything the canvas is drawn from. */
-    private static String signature(AdvancedDisplayBlockEntity be) {
-        TrainView d = TrainView.of(be);
-        if (d == null) return "-";
-        List<TrainView.StopView> stops = d.route();
-        StringBuilder sb = new StringBuilder();
-        sb.append(d.waiting() ? 'W' : 'R').append(stops.size()).append('|').append(d.destination()).append('|');
-        for (TrainView.StopView s : stops) {
-            sb.append(s.name()).append('/');
-        }
-        return sb.toString();
-    }
-
-    /**
-     * Sizes the quad from the size the block entity itself declares.
-     *
-     * <p>Probing neighbouring blocks does NOT work for a materialised display: its
-     * block entities sit at contraption-local coordinates while {@code getLevel()}
-     * returns the plain {@link ClientLevel}, so every neighbour lookup returned
-     * {@code null} and a measured extent collapsed to 1x1 (rendering a 16x16 quad
-     * instead of 48x32). CRN exposes no contraption-aware size query, so the declared
-     * size is the only trustworthy source.</p>
-     */
-    private void applyOwnedExtent(AdvancedDisplayBlockEntity be, Level lv) {
-        cw = be.getXSizeScaled() * 16;
-        ch = be.getYSizeScaled() * 16;
-    }
+    private final AtomicBoolean dirty = new AtomicBoolean(true);
 
     @Override public void render(BERGraphics<AdvancedDisplayBlockEntity> g, float pt,
                                   AdvancedDisplayRenderInstance p, int l, boolean bs) {
         var be = g.blockEntity();
         if (!be.isController()) return;
-        applyOwnedExtent(be, be.getLevel());
-        Entry entry = H.get(be);
-        if (entry != null) {
-            applyOwnedExtent(be, be.getLevel());
+        Level level = be.getLevel();
+        if (level == null) return;
+        float width = be.getXSizeScaled() * 16 - 4;
+        float height = be.getYSizeScaled() * 16 - 4;
+        if (width <= 0 || height <= 0) return;
+
+        // Create may construct the BER during Flywheel's parallel carriage build.
+        // The actual render call is where it is safe to allocate and upload GL textures.
+        Entry entry = H.computeIfAbsent(be, ignored -> new Entry());
+        int now = TextureHolderSweeper.clientTicks;
+        entry.lastActive = now;
+        boolean invalidated = dirty.getAndSet(false) || !entry.holder.isReady();
+        if (invalidated || now - entry.lastSample >= RESYNC_INTERVAL_TICKS) {
+            entry.lastSample = now;
+            TrainView view = TrainView.of(be);
+            if (invalidated || !Objects.equals(entry.view, view) || now - entry.lastPaint >= 20) {
+                JREVISSettings settings = getDisplaySettings(be);
+                entry.circular = view != null && view.route().size() >= 2 && (settings.circularMode() || view.cyclic());
+                repaint(entry.holder, view, settings, level, entry.circular);
+                entry.view = view;
+                entry.lastPaint = now;
+            }
         }
-        if (entry == null || !entry.holder.isReady()) return;
-        entry.touch();
+        if (!entry.holder.isReady()) return;
+        float x = 2;
+        float y = 2;
+        if (entry.circular) {
+            float scale = Math.min(width / SW, height / SH);
+            x += (width - SW * scale) / 2;
+            y += (height - SH * scale) / 2;
+            width = SW * scale;
+            height = SH * scale;
+        }
         RenderUtils.renderTexture(entry.holder.getId(), g,
-            new Vector3f(2, 2, 0.02f), cw - 4, ch - 4,
+            new Vector3f(x, y, 0.02f), width, height,
             0, 0, 1, 1,
             be.getBlockState().getValue(HorizontalDirectionalBlock.FACING),
-            DLColor.WHITE, false);
+            DLColor.WHITE, l, false);
     }
 
     @Override public void update(Level lv, BlockPos pos, BlockState st,
                                   AdvancedDisplayBlockEntity be,
                                   AdvancedDisplayRenderInstance p, EUpdateReason r) {
-        if (!be.isController()) return;
-        var cfg = getDisplaySettings(be);
-        applyOwnedExtent(be, lv);
-        Entry entry = H.get(be);
-        if (entry == null) {
-            entry = new Entry(be, new DynamicTextureHolder(SW, SH));
-            H.put(be, entry);
-        }
-        entry.touch();
-        entry.sig = signature(be);
-        repaint(entry, be, lv);
+        dirty.set(true);
     }
 
-    /**
-     * Rebuilds the whole canvas from live data.
-     *
-     * <p>Shared by the normal update path and by the chunk-reload rebind: the canvas
-     * is keyed by block position and deliberately survives a block-entity
-     * recreation, but it then still holds the layout from before the reload. Without
-     * repainting here the display kept showing the old route arrangement — e.g. a
-     * two-row layout when the remaining stops now fit on one row — until something
-     * else triggered a CRN update (opening the settings and confirming).</p>
-     */
-    private void repaint(Entry entry, AdvancedDisplayBlockEntity be, Level lv) {
-        var cfg = getDisplaySettings(be);
-        applyOwnedExtent(be, lv);
-        var holder = entry.holder;
-        holder.resize(SW, SH);
+    private void repaint(DynamicTextureHolder holder, TrainView view, JREVISSettings cfg, Level lv, boolean circular) {
         BufferedImage img = new BufferedImage(SW, SH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g2 = img.createGraphics();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        try { draw(g2, be, cfg, lv); } catch (Exception e) { CRNDisplayNextMod.LOGGER.error("[VIS]", e); }
-        g2.dispose();
+        try {
+            draw(g2, view, cfg, lv, circular);
+        } catch (RuntimeException e) {
+            CRNDisplayNextMod.LOGGER.error("[VIS] Failed to paint display", e);
+            return;
+        } finally {
+            g2.dispose();
+        }
         holder.copyFromBuffered(img);
         holder.upload();
         holder.markReady();
-        // Diagnostic: the display quad is sized from cw/ch while the canvas is always
-        // SW x SH. If the two aspects disagree badly the content is squashed or
-        // repeated, so record both whenever a repaint actually happens.
-        CRNDisplayNextMod.LOGGER.debug("[VIS] repaint at {} canvas={}x{} quad={}x{} size={}x{} type={}",
-            be.getBlockPos(), SW, SH, cw - 4, ch - 4,
-            be.getXSizeScaled(), be.getYSizeScaled(), be.getDisplayType());
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
     //  Master draw — delegates upper to UpperLCDRenderer, keeps lower inline
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private void draw(Graphics2D g, AdvancedDisplayBlockEntity be, JREVISSettings cfg, Level lv) {
+    private void draw(Graphics2D g, TrainView d, JREVISSettings cfg, Level lv, boolean circular) {
         g.setColor(DARK_BG); g.fillRect(0, 0, SW, SH);
         g.setColor(WHITE_BG); g.fillRect(0, UH, SW, SH - UH);
-        TrainView d = TrainView.of(be);
         if (d == null || d.isIrregular(cfg.showDoNotBoardText())) {
             // Which of the two texts applies depends on the same setting that got us
             // here: with the soft terminus included, SOFT_TERMINUS_ANNOUNCED must read
@@ -268,7 +195,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             stnName,
             timeStr, ribbon));
 
-        lower(g, stops, cfg.circularMode() || d.cyclic(), ribbon, d.waiting());
+        lower(g, stops, circular, ribbon, d.waiting());
     }
 
     /** CRN colour to AWT, falling back when the line/category has no colour of its own. */
@@ -282,7 +209,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
 
     private void lower(Graphics2D g, List<TrainView.StopView> stops, boolean circular, Color routeColor, boolean dwelling) {
         g.setClip(0, UH, SW, SH - UH);
-        if (circular && stops.size() > 2) lowerCirc(g, stops, routeColor, dwelling);
+        if (circular) lowerCirc(g, stops, routeColor, dwelling, ModUtils.getTransformedWorldTime());
         else lowerRows(g, stops, routeColor, dwelling);
         g.setClip(null);
     }
@@ -478,66 +405,86 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         return r;
     }
 
-    // OpenRouteFullRouteDisplay — horseshoe: right fold cap kept, left side
-    // clipped flat per OpenRouteFullRouteDisplay._draw_track()/_build_positions()
+    void lowerCirc(Graphics2D g, List<TrainView.StopView> stops, Color rc, boolean dwelling, long now) {
+        VisRingLayout ring = new VisRingLayout(SW, UH, SH);
+        var positions = ring.stops(stops.size());
+        int labelWidth = ring.labelWidth(stops.size());
+        int radius = Math.clamp(labelWidth / 3, 2, 7);
+        int active = -1;
+        Stroke previousStroke = g.getStroke();
+        g.setStroke(new BasicStroke(22, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
+        for (int i = 0; i < stops.size(); i++) {
+            var stop = stops.get(i);
+            double end = positions.get(i).distance();
+            double start = i == 0 ? positions.getLast().distance() - ring.lap() : positions.get(i - 1).distance();
+            g.setColor(stop.isPassed() ? PASSED_COLOR : toAwt(stop.routeColor(), rc));
+            g.draw(ring.segment(start, end));
+            if (!stop.isPassed() && active < 0) active = i;
+        }
+        g.setStroke(previousStroke);
 
-    private void lowerCirc(Graphics2D g, List<TrainView.StopView> stops, Color rc, boolean dwelling) {
-        int n = stops.size(), half = (n + 1) / 2;
-        Font tf = font(FONT_TIME);
-        int cy = UH + 153, vO = 47, vI = 19, bO = 37, bI = 12, l = 15, r = 15, sw = 28;
-        g.setColor(rc);
-        g.fillRoundRect(l, cy - vO, SW - l - r, 2*vO, bO, bO);
-        g.setColor(WHITE_BG);
-        g.fillRoundRect(l + sw, cy - vI, SW - l - r - 2*sw, 2*vI, bI, bI);
-        int tT = UH + 120, tB = UH + 187, ew = SW - l - r;
-        float spB = half > 1 ? (float)ew / (half - 1) : 0;
-        // The pointer marks the station the train is at or heading to, which is the
-        // first stop that is not passed (passed stops are rendered in grey in front of it).
-        int curIdx = 0;
-        for (int i = 0; i < n; i++) {
-            StopVisitState vs = stops.get(i).visitState();
-            if (vs == StopVisitState.CURRENT || vs == StopVisitState.UPCOMING) {
-                curIdx = i;
-                break;
-            }
+        if (active >= 0 && !dwelling) {
+            double end = positions.get(active).distance();
+            double start = active == 0 ? positions.getLast().distance() - ring.lap() : positions.get(active - 1).distance();
+            double gap = end - start;
+            var arrowPosition = ring.at(end - Math.min(23, gap / 2));
+            Graphics2D arrow = (Graphics2D) g.create();
+            arrow.translate(arrowPosition.x(), arrowPosition.y());
+            arrow.rotate(arrowPosition.heading());
+            double scale = Math.min(1, gap / 34);
+            arrow.scale(scale, scale);
+            drawTravelArrow(arrow, -TRAVEL_ARROW_W / 2, -8, 16, toAwt(stops.get(active).routeColor(), rc));
+            arrow.dispose();
         }
-        for (int i = 0; i < half; i++) {
-            // The red pentagon only marks a station the train is stopping at, so it is
-            // suppressed while running (the plain circle is drawn instead).
-            boolean cur = dwelling && (i == curIdx);
-            int cx = l + (int)(spB * i);
-            marker(g, cx, tB, cur);
-            var s = stops.get(i);
-            boolean passed = s.isPassed();
-            g.setColor(passed ? PASSED_COLOR : DARK_BG);
-            drawVertDown(g, s.name(), cx, tB + 4, SH - 22);
-            if (!cur && !passed) eta(g, tf, s, cx, tB - 8);
-        }
-        int tn = n - half;
-        if (tn > 0) {
-            float spT = tn > 1 ? (float)ew / (tn - 1) : 0;
-            for (int i = 0; i < tn; i++) {
-                int cx = l + (int)(spT * (tn - 1 - i));
-                var s = stops.get(half + i);
-                // The pointer belongs on whichever row the marked station is drawn in.
-                // Only the lower row used to get one, so a train dwelling in the wrapped
-                // half of the horseshoe had no marker at all.
-                if (dwelling && half + i == curIdx) {
-                    marker(g, cx, tT, true);
-                } else {
-                    g.setColor(WHITE_BG); g.fillOval(cx - 5, tT - 5, 10, 10);
-                    g.setColor(DARK_BG); g.drawOval(cx - 5, tT - 5, 10, 10);
-                }
+
+        Font timeFont = font(FONT_TIME);
+        for (int i = 0; i < stops.size(); i++) {
+            var stop = stops.get(i);
+            var position = positions.get(i);
+            var point = ring.at(position.distance());
+            int x = (int) Math.round(point.x());
+            int y = (int) Math.round(point.y());
+            if (dwelling && i == active) {
+                drawRingPointer(g, point, labelWidth);
+            } else {
+                g.setColor(stop.isPassed() ? INACTIVE : i == active ? CURRENT_COLOR : WHITE_BG);
+                g.fillOval(x - radius, y - radius, radius * 2, radius * 2);
                 g.setColor(DARK_BG);
-                drawVertUp(g, s.name(), cx, tT, UH + 2);
-                eta(g, tf, s, cx, tT + 18);
+                g.drawOval(x - radius, y - radius, radius * 2, radius * 2);
+            }
+            g.setColor(stop.isPassed() ? PASSED_COLOR : DARK_BG);
+            int top = position.lowerRow() ? y + 16 : UH + 6;
+            int bottom = position.lowerRow() ? SH - 7 : y - 16;
+            drawRingName(g, stop.name(), x, top, bottom, labelWidth, position.lowerRow());
+            if (stop.visitState() == StopVisitState.UPCOMING) {
+                eta(g, timeFont, stop, x, y + (position.lowerRow() ? -17 : 27), now);
             }
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    //  Primitives
-    // ═══════════════════════════════════════════════════════════════════════════
+    private static void drawRingPointer(Graphics2D g, VisRingLayout.Point point, int labelWidth) {
+        Graphics2D marker = (Graphics2D) g.create();
+        marker.translate(point.x(), point.y());
+        marker.rotate(point.heading());
+        double scale = Math.min(1, labelWidth / 34.0);
+        marker.scale(scale, scale);
+        marker.setColor(RED);
+        marker.fillPolygon(new int[]{-13, 5, 14, 5, -13}, new int[]{-11, -11, 0, 11, 11}, 5);
+        marker.setColor(WHITE_BG);
+        marker.fillOval(-7, -6, 12, 12);
+        marker.dispose();
+    }
+
+    private void drawRingName(Graphics2D g, String name, int x, int top, int bottom, int width, boolean lower) {
+        String text = displayText(name);
+        int count = text.codePointCount(0, text.length());
+        if (count == 0 || top >= bottom) return;
+        int size = Math.max(1, Math.min(Math.min(FONT_STOPS, width), (bottom - top) / count));
+        Graphics2D cell = (Graphics2D) g.create();
+        cell.clipRect(x - width / 2, top, width, bottom - top);
+        drawVertCells(cell, text, x, lower ? top : bottom - count * size, size);
+        cell.dispose();
+    }
 
     private static final int TRAVEL_ARROW_W = 18;
     /** Two arrow colours, picked against the ribbon so the arrow is never invisible. */
@@ -568,22 +515,12 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             new int[]{barY, barY, midY, barY + barH, barY + barH}, 5);
     }
 
-    private void marker(Graphics2D g, int cx, int cy, boolean cur) {
-        if (cur) {
-            int r = 24;
-            g.setColor(RED);
-            // Apex UP pentagon (CCW 90° from original)
-            g.fillPolygon(new int[]{cx-r, cx-r, cx+r/2, cx+r, cx+r/2},
-                new int[]{cy+r, cy-r, cy-r, cy, cy+r}, 5);
-            g.setColor(WHITE_BG); g.fillOval(cx-12, cy-12, 24, 24);
-        } else {
-            g.setColor(WHITE_BG); g.fillOval(cx-16, cy-16, 32, 32);
-            g.setColor(DARK_BG); g.drawOval(cx-16, cy-16, 32, 32);
-        }
+    private void eta(Graphics2D g, Font tf, TrainView.StopView s, int cx, int top) {
+        eta(g, tf, s, cx, top, ModUtils.getTransformedWorldTime());
     }
 
-    private void eta(Graphics2D g, Font tf, TrainView.StopView s, int cx, int top) {
-        long t = s.scheduledArrival() - ModUtils.getTransformedWorldTime();
+    private void eta(Graphics2D g, Font tf, TrainView.StopView s, int cx, int top, long now) {
+        long t = s.scheduledArrival() - now;
         if (t <= 0) return;
         String v = String.valueOf(Math.max(0, t / 20 / 60));
         g.setFont(tf); g.setColor(DARK_BG);
@@ -591,7 +528,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     }
 
     private void oos(Graphics2D g, boolean nb) {
-        g.setColor(WHITE_BG); g.setFont(font(40));
+        g.setColor(DARK_BG); g.setFont(font(40));
         // CRN's own keys, so the text follows the game language instead of being
         // hardcoded English like the rest of the VIS chrome.
         String key = nb ? KEY_NO_BOARD : KEY_OOS;
@@ -619,18 +556,10 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
      */
     private void drawVertUp(Graphics2D g, String name, int cx, int bottom, int minTop) {
         String text = displayText(name);
-        int n = text.length();
+        int n = text.codePointCount(0, text.length());
         if (n == 0) return;
         int size = fitSize(n, bottom - minTop);
         drawVertCells(g, text, cx, bottom - n * size, size);
-    }
-
-    /** Vertical station name that grows downward from {@code top}, shrinking to fit {@code maxBottom}. */
-    private void drawVertDown(Graphics2D g, String name, int cx, int top, int maxBottom) {
-        String text = displayText(name);
-        int n = text.length();
-        if (n == 0) return;
-        drawVertCells(g, text, cx, top, fitSize(n, maxBottom - top));
     }
 
     /** Per-character size that keeps {@code n} glyphs inside {@code available} pixels. */
@@ -649,10 +578,12 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
      */
     private void drawVertCells(Graphics2D g, String text, int cx, int top, int size) {
         Font base = font(size);
-        for (int j = 0; j < text.length(); j++) {
-            char c = text.charAt(j);
-            Font f = FontLoader.resolveFor(base, c);
-            String ch = String.valueOf(c);
+        for (int index = 0, cell = 0; index < text.length(); cell++) {
+            int codePoint = text.codePointAt(index);
+            String ch = new String(Character.toChars(codePoint));
+            Font f = Character.isBmpCodePoint(codePoint) ? FontLoader.resolveFor(base, (char) codePoint)
+                : base.canDisplay(codePoint) ? base : new Font(Font.SANS_SERIF, Font.BOLD, size);
+            index += ch.length();
             // g.setFont(f) is REQUIRED: g.drawString renders with the font currently
             // set on the Graphics2D, not with the one passed to getFontMetrics(). The
             // fallback faces have different metrics from the primary face, so
@@ -660,7 +591,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             g.setFont(f);
             var fm = g.getFontMetrics();
             int cw = fm.stringWidth(ch);
-            int cellTop = top + j * size;
+            int cellTop = top + cell * size;
             // Baseline that centres the glyph's ink in its cell, so mixed fallback
             // faces still sit on an even column.
             int baseline = cellTop + (size + fm.getAscent() - fm.getDescent()) / 2;
@@ -676,11 +607,10 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
      */
     public static void cleanup() {
         int now = TextureHolderSweeper.clientTicks;
-        for (AdvancedDisplayBlockEntity key : new ArrayList<>(H.keySet())) {
-            Entry e = H.get(key);
-            if (e != null && now - e.lastActive >= STALE_AFTER_TICKS) release(key);
-        }
+        H.values().removeIf(entry -> {
+            if (now - entry.lastActive < STALE_AFTER_TICKS) return false;
+            entry.holder.close();
+            return true;
+        });
     }
-
-    public static void release(AdvancedDisplayBlockEntity key) { var e = H.remove(key); if (e != null) e.holder.close(); }
 }
