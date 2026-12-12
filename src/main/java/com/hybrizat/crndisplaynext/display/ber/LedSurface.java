@@ -70,7 +70,7 @@ public final class LedSurface<T> {
             float left = x + strip.x * sx;
             float top = y + strip.y * sy;
             quad(graphics, light, strip.texture, left, top, DEPTH + 0.002f, first * sx, strip.height * sy,
-                (float) offset / strip.length, (float) (offset + first) / strip.length);
+                (float) offset / strip.length, (float) first / strip.length);
             if (first < strip.width) {
                 quad(graphics, light, strip.texture, left + first * sx, top, DEPTH + 0.002f,
                     (strip.width - first) * sx, strip.height * sy, 0, (float) (strip.width - first) / strip.length);
@@ -80,8 +80,8 @@ public final class LedSurface<T> {
 
     private static void quad(BERGraphics<AdvancedDisplayBlockEntity> graphics, int light,
                              DynamicTextureHolder texture, float x, float y, float z, float w, float h,
-                             float u0, float u1) {
-        RenderUtils.renderTexture(texture.getId(), graphics, new Vector3f(x, y, z), w, h, u0, 0, u1, 1,
+                             float uStart, float uWidth) {
+        RenderUtils.renderTexture(texture.getId(), graphics, new Vector3f(x, y, z), w, h, uStart, 0, uWidth, 1,
             graphics.blockEntity().getBlockState().getValue(HorizontalDirectionalBlock.FACING),
             DLColor.WHITE, light, false);
     }
