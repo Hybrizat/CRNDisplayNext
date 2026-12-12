@@ -6,8 +6,10 @@ import de.mrjulsen.crn.block.display.properties.IDisplaySettings;
 import de.mrjulsen.crn.block.display.properties.components.*;
 import de.mrjulsen.crn.block.properties.ETimeDisplay;
 import de.mrjulsen.crn.client.gui.widgets.create.CreateButton;
+import de.mrjulsen.crn.client.gui.widgets.create.CreateScrollNumberInput;
 import de.mrjulsen.crn.client.gui.widgets.modular.GuiBuilderContext;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLCheckBox;
+import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLNumberPicker;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLPanel;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.components.DLToggleButton;
 import de.mrjulsen.mcdragonlib.client.gui.widgets.layout.FlowLayout;
@@ -60,7 +62,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
     public boolean circularMode() { return circularMode; }
     public void setCircularMode(boolean b) { this.circularMode = b; }
     public int getPageIntervalSecs() { return pageIntervalSecs; }
-    public void setPageIntervalSecs(int s) { this.pageIntervalSecs = Math.max(1, s); }
+    public void setPageIntervalSecs(int s) { this.pageIntervalSecs = Math.max(0, s); }
     public byte getPrefixMode() { return prefixMode; }
     public void setPrefixMode(byte b) { this.prefixMode = b; }
     @Override public void setOverwriteCarriageIndex(boolean b) { this.overwriteCarriage = b; }
@@ -71,10 +73,27 @@ public class JREVISSettings extends BasicDisplaySettings implements
         this.buildColorGui(context);
         this.buildTimeDisplayGui(context);
         this.buildRibbonColorGui(context);
+        this.buildPageIntervalGui(context);
         this.buildShowDoNotBoardTextGui(context);
         this.buildShowConnectionGui(context);
         this.buildShowStatsGui(context);
         this.buildCarriageIndexGui(context);
+    }
+
+    private void buildPageIntervalGui(GuiBuilderContext context) {
+        String key = "gui." + CRNDisplayNextMod.MOD_ID + ".jre_vis_page_interval";
+        DLPanel line = context.container().addLine("crndisplaynext.jre_vis_page_interval");
+        CreateScrollNumberInput interval = new CreateScrollNumberInput(0, 0, 38);
+        interval.title.set(TextUtils.translate(key));
+        interval.hint.set(TextUtils.translate(key + ".description"));
+        interval.min.set(0D);
+        interval.max.set((double) Math.max(60, pageIntervalSecs));
+        interval.value.set((double) pageIntervalSecs);
+        interval.addEventListener(DLNumberPicker.ValueChangedEvent.class, (s, e) -> {
+            setPageIntervalSecs((int) e.value());
+            return false;
+        });
+        line.addComponent(interval);
     }
 
     /**
@@ -145,7 +164,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
         if (nbt.contains("JREVIS_CarriageIdx")) carriageIndex  = nbt.getByte("JREVIS_CarriageIdx");
         if (nbt.contains("JREVIS_OverCarriage"))overwriteCarriage = nbt.getBoolean("JREVIS_OverCarriage");
         if (nbt.contains("JREVIS_Circular"))   circularMode   = nbt.getBoolean("JREVIS_Circular");
-        if (nbt.contains("JREVIS_PageInterval")) pageIntervalSecs = Math.max(1, nbt.getInt("JREVIS_PageInterval"));
+        if (nbt.contains("JREVIS_PageInterval")) setPageIntervalSecs(nbt.getInt("JREVIS_PageInterval"));
         if (nbt.contains("JREVIS_PrefixMode"))  prefixMode   = nbt.getByte("JREVIS_PrefixMode");
     }
 }

@@ -58,8 +58,9 @@ final class JRELedLayout {
         return Math.clamp(Math.round(32f * Math.max(1, blockWidth - 4) / Math.max(1, blockHeight - 4)), 64, maxWidth);
     }
 
-    static LedCanvas board(Board frame, boolean showDelay, String emptyMessage) {
+    static LedCanvas board(Board frame, boolean showDelay, String emptyMessage, String languageCode) {
         LedCanvas canvas = new LedCanvas(frame.width, frame.height, frame.background);
+        LedBitmapFont bitmap = frame.width < 60 ? null : LedBitmapFont.forLanguage(languageCode);
         int bands = frame.bandCount;
         int step = (frame.height - 2) / bands;
         int top = (frame.height - step * bands) / 2;
@@ -89,11 +90,12 @@ final class JRELedLayout {
         for (int i = 0; i < frame.rows.size(); i++) {
             Departure row = frame.rows.get(i);
             int y = top + i * step * perDeparture;
-            drawBoardService(canvas, row.service, frame.background, font, service, y + service.band() * step, rowHeight);
+            drawBoardService(canvas, bitmap, row.service, frame.background, font,
+                service, y + service.band() * step, rowHeight);
             boolean late = showDelay && !row.delay.isEmpty();
             int timeY = y + time.band() * step;
             if (late) {
-                boardText(canvas, row.delay, DELAY_RED, font, time, timeY, rowHeight, CENTER, false);
+                boardText(canvas, null, row.delay, DELAY_RED, font, time, timeY, rowHeight, CENTER, false);
             } else {
                 drawTime(canvas, row.time, font, time, timeY, rowHeight);
             }
@@ -103,16 +105,16 @@ final class JRELedLayout {
                 head = head.isBlank() ? row.via : head + "   " + row.via;
             }
             int destY = y + destination.band() * step;
-            boardText(canvas, head, frame.ink, font, destination, destY, rowHeight, CENTER, true);
+            boardText(canvas, bitmap, head, frame.ink, font, destination, destY, rowHeight, CENTER, true);
             if (separateVia) {
-                boardText(canvas, row.via, frame.ink, font - 2, via, destY, rowHeight, LEFT, true);
+                boardText(canvas, bitmap, row.via, frame.ink, font - 2, via, destY, rowHeight, LEFT, true);
             }
             String platformText = row.platform.isBlank() || !writePlatformSuffix
                 ? row.platform : row.platform + frame.platformSuffix;
-            boardText(canvas, platformText, TIME_GREEN, font - 2, platform, y + platform.band() * step, rowHeight, CENTER, true);
+            boardText(canvas, null, platformText, TIME_GREEN, font - 2, platform, y + platform.band() * step, rowHeight, CENTER, true);
             if (row.arrow != 0) {
                 Cell arrow = grid.cell(row.arrow < 0 ? Column.LEFT_ARROW : Column.RIGHT_ARROW);
-                boardText(canvas, row.arrow < 0 ? "←" : "→", TIME_GREEN, font, arrow,
+                boardText(canvas, null, row.arrow < 0 ? "←" : "→", TIME_GREEN, font, arrow,
                     y + arrow.band() * step, rowHeight, CENTER, false);
             }
         }
@@ -123,14 +125,14 @@ final class JRELedLayout {
         return canvas;
     }
 
-    private static void drawBoardService(LedCanvas canvas, Service service, int background, int font,
+    private static void drawBoardService(LedCanvas canvas, LedBitmapFont bitmap, Service service, int background, int font,
                                          Cell cell, int y, int height) {
         if (cell.width() == 0 || service.name.isBlank()) return;
         if (service.badge != 0) canvas.fill(cell.x(), y, cell.width(), height, service.badge);
         int padding = service.badge == 0 ? 0 : Math.min(2, cell.width() / 8);
         int width = cell.width() - 2 * padding;
         int size = fittedSize(service.name, font, Math.max(8, font - 5), width);
-        canvas.text(service.name, service.ink, size, cell.x() + padding, y + 1, width, height - 2,
+        canvas.boardText(bitmap, service.name, service.ink, size, cell.x() + padding, y + 1, width, height - 2,
             CENTER, true, service.badge == 0 ? background : service.badge);
     }
 
@@ -147,15 +149,15 @@ final class JRELedLayout {
                 x += w;
             }
         } else {
-            boardText(canvas, value, TIME_GREEN, font, cell, y, height, CENTER, true);
+            boardText(canvas, null, value, TIME_GREEN, font, cell, y, height, CENTER, true);
         }
     }
 
-    private static void boardText(LedCanvas canvas, String value, int color, int font,
+    private static void boardText(LedCanvas canvas, LedBitmapFont bitmap, String value, int color, int font,
                                   Cell cell, int y, int height, LedCanvas.Align align, boolean scroll) {
         if (cell.width() <= 0 || value.isBlank()) return;
         int size = fittedSize(value, font, Math.max(8, font - 3), cell.width());
-        canvas.text(value, color, size, cell.x(), y, cell.width(), height, align, scroll);
+        canvas.boardText(bitmap, value, color, size, cell.x(), y, cell.width(), height, align, scroll);
     }
 
     private static int fittedSize(String text, int nominalSize, int smallest, int width) {

@@ -57,6 +57,7 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 
 - 上部：列车类别色块、行先、现在站／下一站、时刻；「显示线路色」控制上部色带用线路色还是种别色（默认线路色，种别徽章始终用种别色）
 - 下部：路线条带，按区段分段配色；停靠时指针指向当前站，行驶时显示指向前方站的绿色箭头
+- 线性路线图每页最多 28 站。默认显示当前区间，并每 4 秒与前方最多五站及其他区间交替。设置中的切换间隔设为 `0` 时只显示当前区间
 - 长站长按可用的纵向空间自动缩小字号，不会被裁掉
 - 环线（cyclic 时刻表）自动改用环形布局并只画一圈：折返站重复写两次时自动去重，已驶过的区段仍灰显
 - 已通过的车站灰显，且不会投影到下一个周期
@@ -94,7 +95,10 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 |---|---|---|
 | 日文主字体 | M+ 2P（medium／bold／light） | M+ FONTS LICENSE |
 | 缺字补充 | Noto Sans CJK（仅补 M+ 没有的字） | SIL OFL 1.1 |
+| 站台／站厅种别、行先与经由 | Fusion Pixel 12px Mono（日文、简体中文） | SIL OFL 1.1 |
 | 拉丁／时钟 | Liberation Sans（与 Helvetica 度量兼容，字形接近） | SIL OFL 1.1 |
+
+发车标以一像素对应一颗 LED 的方式显示点阵字形。栏位太小、字库缺字或安装了 ShinGo Bold 时会使用轮廓字体。随包点阵文件来自 [Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10)，相关授权随字体放在 `assets/crndisplaynext/fonts/fusion-pixel/`。
 
 字体授权全文放在 `assets/crndisplaynext/fonts/` 下（`LiberationSans-OFL.txt`、`NotoSans-OFL.txt`）。
 

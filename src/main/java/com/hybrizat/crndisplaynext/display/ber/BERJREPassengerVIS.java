@@ -51,9 +51,13 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     // Canvas (e235_0/__init__.py)
     private static final int SW = 730, SH = 420, UH = 130;
     // Lower LCD (constants.py STOPS_*)
-    private static final int STOPS_PER_LINE = 14;
     private static final int STOPS_WIDTH = 42;
     private static final int STOPS_BAR_HEIGHT = 30;
+    private static final int BAR_OVERHANG = 10;
+    private static final int BAR_TIP = 12;
+    private static final int JOIN_STROKE = 4;
+    private static final int JOIN_GAP = 3;
+    private static final int JOIN_STEP = JOIN_STROKE + JOIN_GAP;
     private static final Color DARK_BG = new Color(25, 25, 25);
     private static final Color WHITE_BG = new Color(230, 230, 230);
     private static final Color INACTIVE = new Color(110, 110, 110);
@@ -68,11 +72,13 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
 
     private static final class Entry {
         final DynamicTextureHolder holder = new DynamicTextureHolder(SW, SH);
+        final VisRoutePages pager = new VisRoutePages();
         int lastActive;
         int lastSample;
         int lastPaint;
         boolean circular;
         TrainView view;
+        VisRoutePages.Page routePage;
     }
     /** A display is considered dead after this many ticks without renderer activity. */
     private static final int STALE_AFTER_TICKS = 200;
@@ -99,11 +105,20 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         if (invalidated || now - entry.lastSample >= RESYNC_INTERVAL_TICKS) {
             entry.lastSample = now;
             TrainView view = TrainView.of(be);
-            if (invalidated || !Objects.equals(entry.view, view) || now - entry.lastPaint >= 20) {
-                JREVISSettings settings = getDisplaySettings(be);
-                entry.circular = view != null && view.route().size() >= 2 && (settings.circularMode() || view.cyclic());
-                repaint(entry.holder, view, settings, level, entry.circular);
+            JREVISSettings settings = getDisplaySettings(be);
+            boolean circular = view != null && view.route().size() >= 2 && (settings.circularMode() || view.cyclic());
+            VisRoutePages.Page page = null;
+            if (circular || view == null || view.isIrregular(settings.showDoNotBoardText())) {
+                entry.pager.reset();
+            } else {
+                page = entry.pager.update(view.route(), view.waiting(), settings.getPageIntervalSecs(), now);
+            }
+            if (invalidated || !Objects.equals(entry.view, view) || !Objects.equals(entry.routePage, page)
+                || entry.circular != circular || now - entry.lastPaint >= 20) {
+                repaint(entry.holder, view, settings, level, circular, page);
                 entry.view = view;
+                entry.circular = circular;
+                entry.routePage = page;
                 entry.lastPaint = now;
             }
         }
@@ -130,13 +145,14 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         dirty.set(true);
     }
 
-    private void repaint(DynamicTextureHolder holder, TrainView view, JREVISSettings cfg, Level lv, boolean circular) {
+    private void repaint(DynamicTextureHolder holder, TrainView view, JREVISSettings cfg, Level lv,
+                         boolean circular, VisRoutePages.Page page) {
         BufferedImage img = new BufferedImage(SW, SH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g2 = img.createGraphics();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         try {
-            draw(g2, view, cfg, lv, circular);
+            draw(g2, view, cfg, lv, circular, page);
         } catch (RuntimeException e) {
             CRNDisplayNextMod.LOGGER.error("[VIS] Failed to paint display", e);
             return;
@@ -152,7 +168,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     //  Master draw — delegates upper to UpperLCDRenderer, keeps lower inline
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private void draw(Graphics2D g, TrainView d, JREVISSettings cfg, Level lv, boolean circular) {
+    private void draw(Graphics2D g, TrainView d, JREVISSettings cfg, Level lv, boolean circular, VisRoutePages.Page page) {
         g.setColor(DARK_BG); g.fillRect(0, 0, SW, SH);
         g.setColor(WHITE_BG); g.fillRect(0, UH, SW, SH - UH);
         if (d == null || d.isIrregular(cfg.showDoNotBoardText())) {
@@ -195,7 +211,11 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             stnName,
             timeStr, ribbon));
 
-        lower(g, stops, circular, ribbon, d.waiting());
+        g.setClip(0, UH, SW, SH - UH);
+        long now = ModUtils.getTransformedWorldTime();
+        if (circular) lowerCirc(g, stops, ribbon, d.waiting(), now);
+        else lowerPage(g, stops, page, ribbon, d.waiting(), now);
+        g.setClip(null);
     }
 
     /** CRN colour to AWT, falling back when the line/category has no colour of its own. */
@@ -207,91 +227,50 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     //  Lower LCD (inline for now — to be extracted)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private void lower(Graphics2D g, List<TrainView.StopView> stops, boolean circular, Color routeColor, boolean dwelling) {
-        g.setClip(0, UH, SW, SH - UH);
-        if (circular) lowerCirc(g, stops, routeColor, dwelling, ModUtils.getTransformedWorldTime());
-        else lowerRows(g, stops, routeColor, dwelling);
-        g.setClip(null);
-    }
-
     // E235-1000 JapaneseDisplay — two-row bar layout (JapaneseDisplay.show_stops)
-    private void lowerRows(Graphics2D g, List<TrainView.StopView> stops, Color rc, boolean dwelling) {
+    void lowerPage(Graphics2D g, List<TrainView.StopView> route, VisRoutePages.Page page, Color rc, boolean dwelling, long now) {
+        List<TrainView.StopView> stops = route.subList(page.from(), page.to());
         int n = stops.size();
         if (n == 0) return;
         Font tf = font(FONT_TIME);
-
-        // Where the train is in the list. Passed stops sit in front of it, so the
-        // pointer belongs on the first stop that is not passed — NOT on index 0, which
-        // is a station the train has already left whenever it is between stations.
-        int curr = 0;
-        for (int i = 0; i < n; i++) {
-            StopVisitState vs = stops.get(i).visitState();
-            if (vs == StopVisitState.CURRENT || vs == StopVisitState.UPCOMING) {
-                curr = i;
-                break;
-            }
-        }
-
-        // _calculate_layout
-        int perLine = (n <= STOPS_PER_LINE) ? n : Math.min(STOPS_PER_LINE, (int)Math.ceil(n / 2.0));
-        int stopsW = STOPS_WIDTH;                          // 42
-        int effective = Math.min(perLine, n);
-        int x = (SW - stopsW * effective) / 2;             // centered
+        int curr = page.active();
+        int perLine = n <= VisRoutePages.STOPS_PER_ROW ? n : Math.ceilDiv(n, 2);
+        int stopsW = page.upcoming() ? 100 : STOPS_WIDTH;
+        int x = (SW - stopsW * perLine) / 2;
         int y = (int)(SH * 0.28);                          // 117
         int barH = STOPS_BAR_HEIGHT;                       // 30
-        int hLine = (n > perLine) ? 105 : 150;
+        boolean twoRows = n > perLine;
+        int hLine = twoRows ? 105 : 150;
         int topPad = 40;
-        int destIdx = n - 1;
 
-        int rowHeadExtra = 10, rowTailExtra = 10;
-
-        // Bars (show_stops) - passed stations are gray, current/upcoming use route color
+        // Each row reads from left to right, including where the route wraps to the second row.
+        boolean rowHasEta = false;
         for (int i = 0; i < n; i++) {
-            int localI = i;
-            int ptr = (localI % perLine) * stopsW;
-            int line = (localI < perLine) ? 1 : 2;
+            int column = i % perLine;
+            int line = i < perLine ? 1 : 2;
+            int cellLeft = x + column * stopsW;
             int lY = y + hLine * line + topPad * (line - 1);
+            var stop = stops.get(i);
+            rowHasEta |= stop.visitState() == StopVisitState.UPCOMING && stop.scheduledArrival() > now;
+            boolean first = column == 0;
+            boolean last = column == perLine - 1 || i == n - 1;
+            boolean wraps = last && line == 1 && twoRows;
+            boolean joinedHead = first && line == 2;
+            boolean pointed = last && (wraps || !twoRows || page.continuesAfter());
+            int start = cellLeft - (first ? BAR_OVERHANG : 0);
+            int unitWidth = last && rowHasEta ? g.getFontMetrics(tf).stringWidth("分") + 3 : 0;
+            int end = cellLeft + stopsW + (last ? BAR_OVERHANG : 0);
 
-            StopVisitState visitState = stops.get(i).visitState();
-            boolean isPassed = visitState == StopVisitState.PASSED;
-            boolean active = !isPassed;
-            // Per-section colour when the stop carries one (through-service journeys
-            // span several lines), otherwise the display-wide route colour.
-            Color own = toAwt(stops.get(i).routeColor(), rc);
-            Color cell = isPassed ? PASSED_COLOR : (active ? own : INACTIVE);
-
-            boolean isR1Head = localI == 0;
-            boolean isR2Head = localI == perLine;
-            boolean isR1Tail = localI == perLine - 1;
-            boolean isR2Tail = i == n - 1;
-            int leftExtra = (isR1Head || isR2Head) ? rowHeadExtra : 0;
-            int rightExtra = (isR1Tail || isR2Tail) ? rowTailExtra : 0;
-
-            g.setColor(cell);
-            // The head/tail overhang must not shift the CELL CENTRE: the station dot
-            // and its name are both drawn at x + ptr + stopsW/2, and growing the bar
-            // to the left at the head (or right at the tail) moved the bar's centre
-            // 5px away from them.
-            g.fillRect(x + ptr - leftExtra, lY, stopsW + leftExtra + rightExtra, barH);
-            // Row-end taper: triangle always at row end; chevrons only when 2 rows (route continues)
-            if (isR1Tail) {
-                int minuteW = Math.max(10, g.getFontMetrics(tf).stringWidth("分"));
-                int tailX = x + ptr + stopsW + rightExtra;
-                g.setColor(cell);
-                g.fillRect(tailX, lY, minuteW, barH);
-                int triX = tailX + minuteW;
-                g.fillPolygon(new int[]{triX, triX, triX + 8}, new int[]{lY, lY + barH, lY + barH / 2}, 3);
-                if (n > perLine) {
-                    int contChevW = 12, contChevGap = -4;
-                    int chevX = triX + 8 + contChevGap;
-                    for (int c = 0; c < 2; c++) {
-                        int cx = chevX + c * (contChevW + contChevGap);
-                        int s = 4;
-                        g.fillPolygon(new int[]{cx, cx + contChevW - s, cx + contChevW, cx + contChevW - s, cx, cx + s},
-                            new int[]{lY, lY, lY + barH / 2, lY + barH, lY + barH, lY + barH / 2}, 6);
-                    }
-                }
+            g.setColor(stop.isPassed() ? PASSED_COLOR : toAwt(stop.routeColor(), rc));
+            drawStrip(g, start, end + unitWidth, lY, barH, joinedHead, pointed);
+            if (wraps) drawJoin(g, end + unitWidth + JOIN_GAP, lY, barH);
+            if (joinedHead) drawJoin(g, start - 2 * JOIN_STEP, lY, barH);
+            if (unitWidth > 0) {
+                g.setFont(tf);
+                g.setColor(WHITE_BG);
+                g.drawString("分", end, lY + barH / 2 + 5);
             }
+            if (last) rowHasEta = false;
         }
 
         // Station names — vertical kanji above bar (draw_station_name at l_y-7)
@@ -347,15 +326,17 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         // a long route wraps onto a second row, whose bars sit at
         // y + hLine*2 + topPad. Hard-coding the first row's y left the marker floating
         // over the wrong bar as soon as the train moved into the wrapped part.
-        int ptrLine = (curr < perLine) ? 1 : 2;
-        int ptrY = y + hLine * ptrLine + topPad * (ptrLine - 1);
-        if (dwelling) {
-            drawPtrPentagon(g, x + (curr % perLine) * stopsW, ptrY, barH);
-        } else {
-            // Running: a green/dark arrow on the boundary, pointing at the station the
-            // train is bound for (JR East). Its colour follows that station's ribbon.
-            Color bound = toAwt(stops.get(curr).routeColor(), rc);
-            drawTravelArrow(g, Math.max(x, x + (curr % perLine) * stopsW - TRAVEL_ARROW_W), ptrY, barH, bound);
+        if (curr >= 0) {
+            int ptrLine = (curr < perLine) ? 1 : 2;
+            int ptrY = y + hLine * ptrLine + topPad * (ptrLine - 1);
+            int cellLeft = x + (curr % perLine) * stopsW;
+            if (dwelling) {
+                boolean rowStart = curr % perLine == 0;
+                drawPtrPentagon(g, cellLeft, ptrY, barH, stopsW, rowStart, rowStart && ptrLine == 2);
+            } else {
+                Color bound = toAwt(stops.get(curr).routeColor(), rc);
+                drawTravelArrow(g, Math.max(x, cellLeft - TRAVEL_ARROW_W), ptrY, barH, bound);
+            }
         }
 
         // Travel times inside bars (draw_times) - only for upcoming stations
@@ -366,7 +347,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
                 int ptr = (localI % perLine) * stopsW;
                 int line = (localI < perLine) ? 1 : 2;
                 int lY = y + hLine * line + topPad * (line - 1);
-                eta(g, tf, stops.get(i), x + ptr + stopsW / 2, lY + barH / 2 + 5);
+                eta(g, tf, stops.get(i), x + ptr + stopsW / 2, lY + barH / 2 + 5, now);
             }
         }
 
@@ -375,34 +356,46 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         String disc = "のりかえ、待合せ時間は含まれません。電車により多少時間が異なります。一部区間では時間を表示しません。";
         int dw = g.getFontMetrics().stringWidth(disc);
         g.drawString(disc, SW - 8 - dw, SH - 4);
+        if (page.upcoming() || page.count() > 1) {
+            g.setFont(font(13));
+            String label = page.upcoming() ? "この先の停車駅" : "路線図 " + page.number() + "/" + page.count();
+            g.drawString(label, 10, SH - 4);
+        }
     }
 
-    // E235-1000 draw_ptr STOPPING pentagon — body + right apex + halo
-    private void drawPtrPentagon(Graphics2D g, int cellLeft, int barY, int barH) {
-        int stopsW = STOPS_WIDTH;
-        int overhang = 1, shiftX = -3, triDepth = 10, dotR = 6, halo = 3;
-        int leftX = cellLeft + shiftX;
-        int rectRight = cellLeft + stopsW + shiftX;
-        int apexX = rectRight + triDepth;
-        int[] xs = {leftX, leftX, rectRight, apexX, rectRight};
-        int[] ys = {barY - overhang, barY + barH + overhang, barY + barH + overhang,
-                    barY + barH / 2, barY - overhang};
-        // Halo (two x-shifted copies)
+    private static void drawStrip(Graphics2D g, int start, int end, int y, int height, boolean notch, boolean tip) {
+        if (!notch && !tip) {
+            g.fillRect(start, y, end - start, height);
+            return;
+        }
+        int middle = y + height / 2;
+        int point = end + (tip ? BAR_TIP : 0);
+        int inset = start + (notch ? BAR_TIP : 0);
+        g.fillPolygon(new int[]{start, end, point, end, start, inset},
+            new int[]{y, y, middle, y + height, y + height, middle}, 6);
+    }
+
+    private static void drawJoin(Graphics2D g, int x, int y, int height) {
+        int middle = y + height / 2;
+        int bottom = y + height;
+        for (int i = 0; i < 2; i++, x += JOIN_STEP) {
+            g.fillPolygon(
+                new int[]{x, x + JOIN_STROKE, x + JOIN_STROKE + BAR_TIP, x + JOIN_STROKE, x, x + BAR_TIP},
+                new int[]{y, y, middle, bottom, bottom, middle}, 6);
+        }
+    }
+
+    private static void drawPtrPentagon(Graphics2D g, int cellLeft, int barY, int barH, int stopsW,
+                                        boolean rowStart, boolean joinedHead) {
+        int start = cellLeft - (rowStart ? BAR_OVERHANG : 3);
+        int shoulder = cellLeft + stopsW - 5;
         g.setColor(WHITE_BG);
-        g.fillPolygon(shift(xs, -halo), ys, 5);
-        g.fillPolygon(shift(xs, +halo), ys, 5);
-        // Body
+        drawStrip(g, start, shoulder + 3, barY, barH, joinedHead, true);
         g.setColor(RED);
-        g.fillPolygon(xs, ys, 5);
-        // Interior light dot
+        drawStrip(g, start, shoulder, barY, barH, joinedHead, true);
+        int dotR = 6;
         g.setColor(WHITE_BG);
         g.fillOval(cellLeft + stopsW / 2 - dotR, barY + barH / 2 - dotR, dotR * 2, dotR * 2);
-    }
-
-    private static int[] shift(int[] arr, int d) {
-        int[] r = new int[arr.length];
-        for (int i = 0; i < arr.length; i++) r[i] = arr[i] + d;
-        return r;
     }
 
     void lowerCirc(Graphics2D g, List<TrainView.StopView> stops, Color rc, boolean dwelling, long now) {
@@ -513,10 +506,6 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         g.fillPolygon(
             new int[]{leftX, leftX + notch, leftX + TRAVEL_ARROW_W, leftX + notch, leftX},
             new int[]{barY, barY, midY, barY + barH, barY + barH}, 5);
-    }
-
-    private void eta(Graphics2D g, Font tf, TrainView.StopView s, int cx, int top) {
-        eta(g, tf, s, cx, top, ModUtils.getTransformedWorldTime());
     }
 
     private void eta(Graphics2D g, Font tf, TrainView.StopView s, int cx, int top, long now) {

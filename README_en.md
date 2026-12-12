@@ -57,6 +57,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 
 - Upper part: category block, destination, current / next station, time; “show line color” decides whether the upper band is line- or category-coloured (line by default; the category badge always keeps the category colour)
 - Lower part: route ribbon, colour-banded per section; the pointer marks the current station while dwelling, and a green arrow points at the station ahead while running
+- Linear route maps show up to 28 stops per page. The current section opens first and alternates with up to five upcoming stops and other sections every four seconds by default. Set the page interval to `0` to show the current section only
 - Long station names shrink to the vertical space available instead of being clipped
 - A loop timetable (cyclic) switches to the ring layout and draws one turn only: a repeated closing station is deduplicated and the arc already covered stays greyed
 - Stations already passed are greyed out, and nothing is projected into the next cycle
@@ -94,7 +95,10 @@ Only freely redistributable faces ship with the mod:
 |---|---|---|
 | Japanese body | M+ 2P (medium / bold / light) | M+ FONTS LICENSE |
 | Missing glyphs | Noto Sans CJK (fills what M+ lacks) | SIL OFL 1.1 |
+| Service, destination and via text on departure boards | Fusion Pixel 12px Mono (Japanese and Simplified Chinese) | SIL OFL 1.1 |
 | Latin / clock | Liberation Sans (metric-compatible with Helvetica, similar shapes) | SIL OFL 1.1 |
+
+Departure boards map each bitmap pixel to one LED. Fields that are too small, labels with missing glyphs, and installations with a custom ShinGo Bold use the outline font. The bundled bitmaps come from [Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10). Their license notices ship in `assets/crndisplaynext/fonts/fusion-pixel/`.
 
 Full licence texts are shipped in `assets/crndisplaynext/fonts/` (`LiberationSans-OFL.txt`, `NotoSans-OFL.txt`).
 

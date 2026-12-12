@@ -1,3 +1,5 @@
 {
-  "gui.crndisplaynext.jre.out_of_service": "本日は終了しました"
+  "gui.crndisplaynext.jre.out_of_service": "本日は終了しました",
+  "gui.crndisplaynext.jre_vis_page_interval": "路線図の切替間隔（秒）",
+  "gui.crndisplaynext.jre_vis_page_interval.description": "路線図の各区間とこの先の停車駅を順に表示します。0に設定すると現在の区間のみを表示します。"
 }

@@ -137,6 +137,10 @@ public final class FontLoader {
         return derive(base, Font.BOLD, size);
     }
 
+    public static boolean hasCustomBold() {
+        return shingoBold != null;
+    }
+
     /** Latin time font: user Helvetica/Arial → bundled Liberation Sans Bold. */
     public static Font time(float size) {
         return derive(latinBold, Font.BOLD, size);

@@ -19,7 +19,7 @@ import java.util.List;
 /** One image pixel per LED, expanded into individual emitters for the world texture. */
 final class LedCanvas {
     private static final FontRenderContext FRC = new FontRenderContext(null, false, true);
-    private static final int MAX_SCROLL_DOTS = 1024;
+    static final int MAX_SCROLL_DOTS = 1024;
 
     enum Align { LEFT, CENTER, RIGHT }
 
@@ -48,6 +48,19 @@ final class LedCanvas {
 
     void text(String text, int color, int size, int x, int y, int w, int h, Align align, boolean scroll) {
         text(text, color, size, x, y, w, h, align, scroll, background);
+    }
+
+    void boardText(LedBitmapFont font, String text, int color, int size,
+                   int x, int y, int w, int h, Align align, boolean scroll, int scrollBackground) {
+        if (text.isBlank() || w <= 0 || h <= 0) return;
+        if (font == null || !font.paint(this, text, color, size, x, y, w, h, align, scroll, scrollBackground)) {
+            text(text, color, size, x, y, w, h, align, scroll, scrollBackground);
+        }
+    }
+
+    void boardText(LedBitmapFont font, String text, int color, int size,
+                   int x, int y, int w, int h, Align align, boolean scroll) {
+        boardText(font, text, color, size, x, y, w, h, align, scroll, background);
     }
 
     void text(String text, int color, int size, int x, int y, int w, int h, Align align, boolean scroll, int scrollBackground) {

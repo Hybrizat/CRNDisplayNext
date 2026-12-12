@@ -18,6 +18,7 @@ import de.mrjulsen.crn.client.lang.CustomLanguage;
 import de.mrjulsen.crn.util.ModUtils;
 import de.mrjulsen.mcdragonlib.client.ber.BERGraphics;
 import de.mrjulsen.mcdragonlib.util.DLColor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -39,6 +40,7 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
     private volatile JRELedLayout.Board board;
     private Language gameLanguage;
     private CustomLanguage displayLanguage;
+    private String languageCode;
     private Component emptyText;
     private long lastCoverageLog;
 
@@ -54,20 +56,19 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
                        AdvancedDisplayRenderInstance parent, int light, boolean backSide) {
         JRELedLayout.Board data = board;
         if (data == null) return;
-        if (data.rows().isEmpty()) {
-            Language game = Language.getInstance();
-            CustomLanguage display = ClientWrapper.getCurrentLanguage();
-            if (gameLanguage != game || displayLanguage != display) {
-                gameLanguage = game;
-                displayLanguage = display;
-                emptyText = CustomLanguage.translate(KEY_OOS);
-                surface.invalidate();
-            }
+        Language game = Language.getInstance();
+        CustomLanguage display = ClientWrapper.getCurrentLanguage();
+        if (gameLanguage != game || displayLanguage != display) {
+            gameLanguage = game;
+            displayLanguage = display;
+            languageCode = display.isDefault() ? Minecraft.getInstance().getLanguageManager().getSelected() : display.getCode();
+            emptyText = CustomLanguage.translate(KEY_OOS);
+            surface.invalidate();
         }
         surface.update(data);
         boolean latePage = data.hasDelay() && ((System.currentTimeMillis() / TIME_FLIP_MS) & 1) != 0;
         surface.render(graphics, light, latePage, false, frame -> JRELedLayout.board(
-            frame, latePage, frame.rows().isEmpty() ? emptyText.getString() : ""));
+            frame, latePage, frame.rows().isEmpty() ? emptyText.getString() : "", languageCode));
     }
 
     @Override
