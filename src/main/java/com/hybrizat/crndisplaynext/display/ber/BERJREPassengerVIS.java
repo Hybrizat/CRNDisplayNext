@@ -23,6 +23,7 @@ import de.mrjulsen.mcdragonlib.util.DLColor;
 import de.mrjulsen.mcdragonlib.util.time.DLTime;
 import de.mrjulsen.mcdragonlib.util.time.TimeContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -79,6 +80,8 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         boolean circular;
         TrainView view;
         VisRoutePages.Page routePage;
+        VisDoorIndicator.Prediction doorPrediction;
+        boolean showDoors;
     }
     /** A display is considered dead after this many ticks without renderer activity. */
     private static final int STALE_AFTER_TICKS = 200;
@@ -106,9 +109,14 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             entry.lastSample = now;
             TrainView view = TrainView.of(be);
             JREVISSettings settings = getDisplaySettings(be);
+            boolean inService = view != null && !view.isIrregular(settings.showDoNotBoardText());
+            entry.doorPrediction = inService && view.hasRoute()
+                ? VisDoorIndicator.sample(be, view.waiting(), entry.doorPrediction) : null;
+            entry.showDoors = entry.doorPrediction != null && settings.showExit()
+                && (view.waiting() || isApproaching(view));
             boolean circular = view != null && view.route().size() >= 2 && (settings.circularMode() || view.cyclic());
             VisRoutePages.Page page = null;
-            if (circular || view == null || view.isIrregular(settings.showDoNotBoardText())) {
+            if (circular || !inService) {
                 entry.pager.reset();
             } else {
                 page = entry.pager.update(view.route(), view.waiting(), settings.getPageIntervalSecs(), now);
@@ -132,11 +140,20 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             width = SW * scale;
             height = SH * scale;
         }
+        Direction facing = be.getBlockState().getValue(HorizontalDirectionalBlock.FACING);
         RenderUtils.renderTexture(entry.holder.getId(), g,
             new Vector3f(x, y, 0.02f), width, height,
             0, 0, 1, 1,
-            be.getBlockState().getValue(HorizontalDirectionalBlock.FACING),
-            DLColor.WHITE, l, false);
+            facing, DLColor.WHITE, l, false);
+        if (entry.showDoors) {
+            var badge = entry.doorPrediction.forFace(facing, bs).texture();
+            float sx = width / SW;
+            float sy = height / SH;
+            RenderUtils.renderTexture(badge.getId(), g,
+                new Vector3f(x + VisDoorIndicator.X * sx, y + VisDoorIndicator.Y * sy, 0.04f),
+                VisDoorIndicator.WIDTH * sx, VisDoorIndicator.HEIGHT * sy,
+                0, 0, 1, 1, facing, DLColor.WHITE, l, false);
+        }
     }
 
     @Override public void update(Level lv, BlockPos pos, BlockState st,
@@ -527,11 +544,13 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
 
     private static String prefix(TrainView d) {
         if (d.waiting()) return "ただいま";
-        if (d.nextStop() != null) {
-            long tta = d.nextStop().realtimeArrival() - ModUtils.getTransformedWorldTime();
-            if (tta > 0 && tta < 100) return "まもなく";
-        }
-        return "次は";
+        return isApproaching(d) ? "まもなく" : "次は";
+    }
+
+    private static boolean isApproaching(TrainView view) {
+        if (view.nextStop() == null) return false;
+        long tta = view.nextStop().realtimeArrival() - ModUtils.getTransformedWorldTime();
+        return tta > 0 && tta < 100;
     }
 
     private static Font font(int size) {
@@ -601,5 +620,6 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             entry.holder.close();
             return true;
         });
+        if (H.isEmpty()) VisDoorIndicator.releaseTextures();
     }
 }

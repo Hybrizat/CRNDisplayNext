@@ -26,6 +26,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
         ITimeDisplaySetting,
         IShowLineColorSetting,
         IShowDoNotBoardText,
+        IShowExitDirectionSetting,
         IShowNextConnections,
         IShowTrainStatsSetting,
         ICarriageIndexSetting {
@@ -33,6 +34,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
     protected ETimeDisplay timeDisplay        = ETimeDisplay.ABS;
     protected boolean      showLineColor      = true;
     protected boolean      doNotBoard         = true;
+    private boolean         showExit          = true;
     protected boolean      showConnections    = true;
     protected boolean      showStats          = true;
     protected byte         carriageIndex      = 0;
@@ -52,6 +54,8 @@ public class JREVISSettings extends BasicDisplaySettings implements
     @Override public void setShowLineColor(boolean b)          { this.showLineColor = b; }
     @Override public boolean showDoNotBoardText()              { return doNotBoard; }
     @Override public void setShowDoNotBoardText(boolean b)     { this.doNotBoard = b; }
+    @Override public boolean showExit()                        { return showExit; }
+    @Override public void setShowExit(boolean b)                { this.showExit = b; }
     @Override public boolean showConnections()                 { return showConnections; }
     @Override public void setShowConnection(boolean b)         { this.showConnections = b; }
     @Override public boolean showStats()                       { return showStats; }
@@ -75,6 +79,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
         this.buildRibbonColorGui(context);
         this.buildPageIntervalGui(context);
         this.buildShowDoNotBoardTextGui(context);
+        this.buildShowExitGui(context);
         this.buildShowConnectionGui(context);
         this.buildShowStatsGui(context);
         this.buildCarriageIndexGui(context);
@@ -126,6 +131,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
     @Override
     public void onChangeSettings(IDisplaySettings old) {
         this.copyColorSetting(old);
+        this.copyShowExitSetting(old);
         if (old instanceof ITimeDisplaySetting s) setTimeDisplay(s.getTimeDisplay());
         if (old instanceof JREVISSettings s) {
             setShowLineColor(s.showLineColor());
@@ -144,6 +150,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
         nbt.putByte("JREVIS_Time",           timeDisplay.getId());
         nbt.putBoolean("JREVIS_LineColor",    showLineColor);
         nbt.putBoolean("JREVIS_NoBoard",      doNotBoard);
+        nbt.putBoolean(NBT_SHOW_EXIT,        showExit);
         nbt.putBoolean("JREVIS_Connect",      showConnections);
         nbt.putBoolean("JREVIS_Stats",        showStats);
         nbt.putByte("JREVIS_CarriageIdx",     carriageIndex);
@@ -159,6 +166,7 @@ public class JREVISSettings extends BasicDisplaySettings implements
         if (nbt.contains("JREVIS_Time"))        timeDisplay    = ETimeDisplay.getById(nbt.getByte("JREVIS_Time"));
         if (nbt.contains("JREVIS_LineColor"))   showLineColor  = nbt.getBoolean("JREVIS_LineColor");
         if (nbt.contains("JREVIS_NoBoard"))     doNotBoard     = nbt.getBoolean("JREVIS_NoBoard");
+        if (nbt.contains(NBT_SHOW_EXIT))        showExit       = nbt.getBoolean(NBT_SHOW_EXIT);
         if (nbt.contains("JREVIS_Connect"))     showConnections= nbt.getBoolean("JREVIS_Connect");
         if (nbt.contains("JREVIS_Stats"))       showStats      = nbt.getBoolean("JREVIS_Stats");
         if (nbt.contains("JREVIS_CarriageIdx")) carriageIndex  = nbt.getByte("JREVIS_CarriageIdx");

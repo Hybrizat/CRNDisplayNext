@@ -54,9 +54,9 @@
   "gui.crndisplaynext.jre.next_stop_prefix": "次は ",
   "gui.crndisplayext.jre_vis_show_exit":   "显示开门方向指示",
   "gui.crndisplayext.jre_vis_side_mounted":"侧面安装（显示本侧/对侧开门）",
-  "gui.crndisplayext.jre.vis.this_side_door":  "本側開",
-  "gui.crndisplayext.jre.vis.other_side_door": "対側開",
-  "gui.crndisplayext.jre.vis.left_door":        "← 開",
-  "gui.crndisplayext.jre.vis.right_door":       "開 →",
+  "gui.crndisplaynext.jre.vis.this_side_door":  "本侧开门",
+  "gui.crndisplaynext.jre.vis.other_side_door": "对侧开门",
+  "gui.crndisplaynext.jre.vis.left_door":       "← 开门",
+  "gui.crndisplaynext.jre.vis.right_door":      "开门 →",
   "gui.crndisplayext.jre.vis.please_wait":      "発車までしばらくお待ちください"
 }
