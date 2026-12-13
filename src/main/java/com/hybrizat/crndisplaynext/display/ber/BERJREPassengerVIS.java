@@ -534,12 +534,14 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     }
 
     private void oos(Graphics2D g, boolean nb) {
-        g.setColor(DARK_BG); g.setFont(font(40));
         // CRN's own keys, so the text follows the game language instead of being
         // hardcoded English like the rest of the VIS chrome.
         String key = nb ? KEY_NO_BOARD : KEY_OOS;
-        String t = CustomLanguage.translate(key).getString();
-        g.drawString(t, (SW - g.getFontMetrics().stringWidth(t))/2, SH/2);
+        String text = CustomLanguage.translate(key).getString();
+        if (text.isBlank()) return;
+        var layout = FontLoader.layout(font(40), text, g.getFontRenderContext());
+        g.setColor(DARK_BG);
+        layout.draw(g, (SW - layout.getAdvance()) / 2, SH / 2);
     }
 
     private static String prefix(TrainView d) {

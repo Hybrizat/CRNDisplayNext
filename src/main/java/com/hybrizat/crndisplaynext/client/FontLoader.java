@@ -1,10 +1,14 @@
 package com.hybrizat.crndisplaynext.client;
 
 import java.awt.*;
+import java.awt.font.FontRenderContext;
+import java.awt.font.TextAttribute;
+import java.awt.font.TextLayout;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.AttributedString;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -172,6 +176,18 @@ public final class FontLoader {
     /** Can this font render the character at all (no tofu)? */
     public static boolean canDisplay(Font font, char c) { return font != null && font.canDisplay(c); }
 
+    /** Applies the fallback chain before measuring or drawing a complete line of text. */
+    public static TextLayout layout(Font primary, String text, FontRenderContext context) {
+        AttributedString styled = new AttributedString(text);
+        for (int i = 0; i < text.length();) {
+            int codePoint = text.codePointAt(i);
+            int end = i + Character.charCount(codePoint);
+            styled.addAttribute(TextAttribute.FONT, resolveFor(primary, codePoint), i, end);
+            i = end;
+        }
+        return new TextLayout(styled.getIterator(), context);
+    }
+
     /**
      * Resolve a font that can actually draw the given character.
      *
@@ -184,6 +200,10 @@ public final class FontLoader {
      * glyph do we return the primary and let it show its tofu.</p>
      */
     public static Font resolveFor(Font primary, char c) {
+        return resolveFor(primary, (int) c);
+    }
+
+    private static Font resolveFor(Font primary, int c) {
         if (primary == null) return null;
         if (primary.canDisplay(c)) return primary;
 

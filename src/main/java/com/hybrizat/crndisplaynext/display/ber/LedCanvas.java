@@ -3,16 +3,13 @@ package com.hybrizat.crndisplaynext.display.ber;
 import com.hybrizat.crndisplaynext.client.FontLoader;
 
 import java.awt.Color;
-import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.font.FontRenderContext;
-import java.awt.font.TextAttribute;
 import java.awt.font.TextLayout;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
-import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -113,17 +110,7 @@ final class LedCanvas {
     }
 
     private static TextLayout layout(String text, int size) {
-        Font primary = FontLoader.bold(size);
-        AttributedString styled = new AttributedString(text);
-        for (int i = 0; i < text.length();) {
-            int codePoint = text.codePointAt(i);
-            int end = i + Character.charCount(codePoint);
-            Font font = primary.canDisplay(codePoint) ? primary : Character.isBmpCodePoint(codePoint)
-                ? FontLoader.resolveFor(primary, (char) codePoint) : new Font(Font.SANS_SERIF, Font.BOLD, size);
-            styled.addAttribute(TextAttribute.FONT, font, i, end);
-            i = end;
-        }
-        return new TextLayout(styled.getIterator(), FRC);
+        return FontLoader.layout(FontLoader.bold(size), text, FRC);
     }
 
     static BufferedImage emitterTexture(BufferedImage dots) {
