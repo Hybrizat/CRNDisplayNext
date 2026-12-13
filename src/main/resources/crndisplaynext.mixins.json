@@ -5,7 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "crndisplaynext.refmap.json",
   "mixins": [],
-  "client": [],
+  "client": ["ClientContraptionMixin"],
   "injectors": {
     "defaultRequire": 1
   }
