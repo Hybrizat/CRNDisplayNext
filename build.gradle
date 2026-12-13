@@ -95,6 +95,9 @@ dependencies {
     compileOnly("com.simibubi.create:create-1.21.1:6.0.10-280:slim") { transitive = false }
     runtimeOnly("com.simibubi.create:create-1.21.1:6.0.10-280:slim") { transitive = false }
 
+    // The slim Create artifact leaves these libraries out of its embedded runtime.
+    runtimeOnly "com.tterrag.registrate:Registrate:MC1.21-1.3.0+67"
+    runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-1.21.1:1.0.6"
 }
 // Mixin configuration
 configurations.configureEach {
