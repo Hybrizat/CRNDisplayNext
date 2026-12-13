@@ -1,6 +1,6 @@
 # CRN Display Native Extended
 
-English | [中文](https://github.com/Hybrizat/CRNDisplayNext/blob/Neoforge-1.21.1/README.md)
+English | [中文](README.md)
 
 Create: Railways Navigator Display Native Extended is an add-on mod for [Create: Railways Navigator](https://github.com/MisterJulsen/Create-Train-Navigator), providing JR East-style platform departure boards, train destination indicators and in-car VIS displays.
 
@@ -56,11 +56,13 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 ### Passenger VIS
 
 - Upper part: category block, destination, current / next station, time; “show line color” decides whether the upper band is line- or category-coloured (line by default; the category badge always keeps the category colour)
+- On approach and while stopped, the VIS uses CRN's door-side data to show a left/right arrow or “This Side” / “Opposite Side”. Double-sided displays calculate the direction for each viewing face, including after the train reverses. The indicator can be turned off in the display settings
 - Lower part: route ribbon, colour-banded per section; the pointer marks the current station while dwelling, and a green arrow points at the station ahead while running
 - Linear route maps show up to 28 stops per page. The current section opens first and alternates with up to five upcoming stops and other sections every four seconds by default. Set the page interval to `0` to show the current section only
 - Long station names shrink to the vertical space available instead of being clipped
 - A loop timetable (cyclic) switches to the ring layout and draws one turn only: a repeated closing station is deduplicated and the arc already covered stays greyed
 - Stations already passed are greyed out, and nothing is projected into the next cycle
+- Multi-block VIS panels on assembled trains detect the full panel size before the first draw. Status messages such as “Do not board” use per-character font fallback
 - Toggles for line colour, do-not-board text, connections, on-board stats and carriage index
 
 ### Custom Image Display
@@ -121,7 +123,7 @@ Resolution order:
 
 0.3.0 requires **CRN 0.10.0-C6 or newer**. If you are still on CRN 0.9.x, please stay on 0.2.2. 0.10.1 is recommended: it fixes blacklisted stations being ignored and priority destinations not working, while this mod's own blacklist fallback remains in place.
 
-- Mixins are no longer used; the mod now only calls CRN's public API
+- Train and station data now come from CRN's public snapshot API. A client-side mixin checks the VIS panel size after Create builds the carriage's render copy
 - "Hide technical stops" has been removed — use CRN's own pass-through / technical stop settings instead
 - The destination is now the end of the current section, and the station blacklist is honoured
 - Helvetica Neue and Neue Frutiger World are no longer bundled (commercial faces); the clock now uses Liberation Sans and the station badge uses Noto Sans, and licensed users can restore the originals by dropping them into `crndisplaynext/fonts/`
@@ -130,6 +132,7 @@ Resolution order:
 
 ## Known Issues
 
+- **CRN 0.10.1 dependency limitation**: When a station is configured to open doors on both sides, CRN reports a single door side, so the VIS displays only one side
 - When performing a turn-back with two timetable segments having different train types, the train type may be incorrectly recognized for a short time after departure
 - Issues may occur when the display width is insufficient
 
@@ -139,8 +142,12 @@ Resolution order:
 
 - CR, JRW and other style displays
 - Line detail displays
-- Improve the content displayed on the VIS (e.g. add a loop line display, include information on stations that have already been passed, etc.)
-- Door direction indicators
+
+---
+
+## License
+
+This project is licensed under the GNU General Public License version 3 (GPL-3.0-only). [Full license text](LICENSE)
 
 ---
 

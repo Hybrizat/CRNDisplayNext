@@ -1,6 +1,6 @@
 # CRN Display Native Extended
 
-[English](https://github.com/Hybrizat/CRNDisplayNext/blob/Neoforge-1.21.1/README_en.md) | 中文
+[English](README_en.md) | 中文
 
 Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigator](https://github.com/MisterJulsen/Create-Train-Navigator) 的附属模组，提供 JR 东日本风格的站台电显、列车方向幕与车内 VIS。
 
@@ -56,11 +56,13 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 ### 乘客 VIS
 
 - 上部：列车类别色块、行先、现在站／下一站、时刻；「显示线路色」控制上部色带用线路色还是种别色（默认线路色，种别徽章始终用种别色）
+- 临近到站和停站时，根据 CRN 提供的开门方向显示左右箭头或「本侧开门／对侧开门」。双面屏按乘客所看的一面计算方向，列车换向后也会重新换算。可在显示器设置中关闭
 - 下部：路线条带，按区段分段配色；停靠时指针指向当前站，行驶时显示指向前方站的绿色箭头
 - 线性路线图每页最多 28 站。默认显示当前区间，并每 4 秒与前方最多五站及其他区间交替。设置中的切换间隔设为 `0` 时只显示当前区间
-- 长站长按可用的纵向空间自动缩小字号，不会被裁掉
+- 较长的站名会按可用的纵向空间自动缩小字号
 - 环线（cyclic 时刻表）自动改用环形布局并只画一圈：折返站重复写两次时自动去重，已驶过的区段仍灰显
 - 已通过的车站灰显，且不会投影到下一个周期
+- 车载多格 VIS 在首次绘制前识别整块屏幕的尺寸。「切勿上车」等状态提示会逐字使用字体回退
 - 可开关：线路色、请勿上车文本、换乘信息、车内统计、车厢编号
 
 ### 自定义图片显示
@@ -121,7 +123,7 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 
 0.3.0 起要求 **CRN 0.10.0-C6 或更高**。仍在使用 CRN 0.9.x 的用户请留在 0.2.2。建议使用 0.10.1：它修复了黑名单被忽略、优先行先失效等问题，本站台/站厅电显对黑名单的兜底仍然保留。
 
-- 不再使用 Mixin，改为只调用 CRN 的公开 API
+- 列车与站台数据改用 CRN 的公开快照 API。车载 VIS 使用一个客户端 Mixin，在 Create 构建车厢渲染副本后校验屏幕尺寸
 - 移除「隐藏技术停车」，请改用 CRN 原生的通过站／技术停车设置
 - 终点站改为「当前区段的终点」，并开始尊重车站黑名单
 - 不再内置 Helvetica Neue 与 Neue Frutiger World（商业字体），时钟改用 Liberation Sans，站名徽章改用 Noto Sans；有授权的用户可放进 `crndisplaynext/fonts/` 恢复原字体
@@ -130,6 +132,7 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 
 ## 已知问题
 
+- **CRN 0.10.1 依赖限制**：当车站设为双侧开门时，CRN 只上报一个开门侧，VIS 因此也只会提示一侧
 - 站前折返时如果两段时刻表分区的列车类别不同，可能出现发车后短时间列车类别识别错误
 - 当显示器宽度不足时可能会出现问题
 
@@ -139,8 +142,12 @@ Create: Railways Navigator Display Native Extended 是 [Create: Railways Navigat
 
 - CR、JRW 等风格显示
 - 线路显示器
-- 完善 VIS 的显示内容（如：增加对已通过的车站的显示等）
-- 开门方向指示
+
+---
+
+## 许可证
+
+本项目采用 GNU 通用公共许可证第 3 版（GPL-3.0-only）。[许可证全文](LICENSE)
 
 ---
 
