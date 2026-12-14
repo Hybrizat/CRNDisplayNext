@@ -22,6 +22,16 @@ final class LedCanvas {
 
     record Scroll(BufferedImage dots, int x, int y, int width) {}
 
+    record TrainLabel(String text, int rowHeight, TextLayout layout, Rectangle2D bounds) {
+        private double normalScale() {
+            return rowHeight * 0.75 / bounds.getHeight();
+        }
+
+        int normalWidth() {
+            return (int) Math.ceil(bounds.getWidth() * normalScale());
+        }
+    }
+
     final BufferedImage dots;
     final List<Scroll> scrolls = new ArrayList<>();
     private final int background;
@@ -41,6 +51,37 @@ final class LedCanvas {
 
     static int textWidth(String text, int size) {
         return text.isBlank() ? 0 : (int) Math.ceil(layout(text, size).getBounds().getWidth());
+    }
+
+    static TrainLabel trainLabel(String text, int rowHeight) {
+        if (text.isBlank()) return null;
+        TextLayout layout = layout(text, rowHeight);
+        Rectangle2D bounds = layout.getBounds();
+        return bounds.isEmpty() ? null : new TrainLabel(text, rowHeight, layout, bounds);
+    }
+
+    void trainText(TrainLabel label, int color, int x, int y, int w, int h, int scrollBackground) {
+        if (label == null || w <= 0 || h <= 0) return;
+        double fitScale = w / label.bounds.getWidth();
+        double normalScale = label.normalScale();
+        double minScale = normalScale * 0.5;
+        if (fitScale < minScale) {
+            int inkWidth = (int) Math.ceil(label.bounds.getWidth() * minScale);
+            int gap = (int) Math.ceil(label.bounds.getHeight() * minScale);
+            if (inkWidth + gap > MAX_SCROLL_DOTS) {
+                String shortened = shortenScrollText(label.text, inkWidth, gap);
+                trainText(trainLabel(shortened, label.rowHeight), color, x, y, w, h, scrollBackground);
+                return;
+            }
+            Graphics2D g = scrollGraphics(inkWidth + gap, x, y, w, h, scrollBackground);
+            draw(g, label.layout, label.bounds, color, 0, 0, inkWidth, h, Align.LEFT, minScale, minScale);
+            return;
+        }
+
+        double scale = Math.min(normalScale, fitScale);
+        Graphics2D g = dots.createGraphics();
+        g.clipRect(x, y, w, h);
+        draw(g, label.layout, label.bounds, color, x, y, w, h, Align.CENTER, scale, scale);
     }
 
     void text(String text, int color, int size, int x, int y, int w, int h, Align align, boolean scroll) {
@@ -69,19 +110,12 @@ final class LedCanvas {
         int naturalWidth = (int) Math.ceil(bounds.getWidth());
         if (scroll && naturalWidth > w) {
             if (naturalWidth + size <= MAX_SCROLL_DOTS) {
-                BufferedImage strip = new BufferedImage(Math.max(w, naturalWidth + size), h, BufferedImage.TYPE_INT_RGB);
-                Graphics2D g = strip.createGraphics();
-                g.setColor(new Color(scrollBackground));
-                g.fillRect(0, 0, strip.getWidth(), h);
+                Graphics2D g = scrollGraphics(naturalWidth + size, x, y, w, h, scrollBackground);
                 draw(g, label, bounds, color, 0, 0, naturalWidth, h, Align.LEFT);
-                scrolls.add(new Scroll(strip, x, y, w));
                 return;
             }
             // Keep scrolling even when the text exceeds the maximum texture width.
-            int count = text.codePointCount(0, text.length());
-            int keep = Math.clamp((int) ((long) count * (MAX_SCROLL_DOTS - 2 * size) / naturalWidth), 0, count - 1);
-            text(text.substring(0, text.offsetByCodePoints(0, keep)) + "…",
-                color, size, x, y, w, h, align, true, scrollBackground);
+            text(shortenScrollText(text, naturalWidth, size), color, size, x, y, w, h, align, true, scrollBackground);
             return;
         }
         Graphics2D g = dots.createGraphics();
@@ -89,11 +123,31 @@ final class LedCanvas {
         draw(g, label, bounds, color, x, y, w, h, align);
     }
 
+    private Graphics2D scrollGraphics(int length, int x, int y, int w, int h, int color) {
+        BufferedImage strip = new BufferedImage(length, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = strip.createGraphics();
+        g.setColor(new Color(color));
+        g.fillRect(0, 0, length, h);
+        scrolls.add(new Scroll(strip, x, y, w));
+        return g;
+    }
+
+    private static String shortenScrollText(String text, int width, int gap) {
+        int count = text.codePointCount(0, text.length());
+        int keep = Math.clamp((int) ((long) count * (MAX_SCROLL_DOTS - 2 * gap) / width), 0, count - 1);
+        return text.substring(0, text.offsetByCodePoints(0, keep)) + "…";
+    }
+
     private static void draw(Graphics2D g, TextLayout label, Rectangle2D bounds, int color,
                              int x, int y, int w, int h, Align align) {
         double scale = Math.min(1, h / bounds.getHeight());
         // Condense to the cell after fitting the cap height; preserve the row's baseline area.
         double scaleX = Math.min(scale, w / bounds.getWidth());
+        draw(g, label, bounds, color, x, y, w, h, align, scaleX, scale);
+    }
+
+    private static void draw(Graphics2D g, TextLayout label, Rectangle2D bounds, int color,
+                             int x, int y, int w, int h, Align align, double scaleX, double scale) {
         double free = w - bounds.getWidth() * scaleX;
         double margin = switch (align) {
             case LEFT -> 0;

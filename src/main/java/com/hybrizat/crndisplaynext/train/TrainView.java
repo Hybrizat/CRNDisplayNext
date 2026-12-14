@@ -101,6 +101,38 @@ public record TrainView(
 
     public boolean hasRoute() { return !route.isEmpty(); }
 
+    /** Two landmarks in travel order. loopRoute already folds the repeated closing call. */
+    public String loopDirection() {
+        if (!cyclic || route.size() < 3) return "";
+        int origin = 0;
+        while (origin < route.size() && route.get(origin).isPassed()) origin++;
+        if (origin == route.size()) return "";
+        // Between stations the first upcoming call is still ahead of the train.
+        if (!waiting) origin = Math.floorMod(origin - 1, route.size());
+        int half = Math.max(2, route.size() / 2);
+        int split = Math.max(1, half / 2);
+        String first = landmark(origin, 1, split, "");
+        String second = landmark(origin, split + 1, half, first);
+        if (first.isBlank()) return second;
+        return second.isBlank() ? first : first + "・" + second;
+    }
+
+    private String landmark(int origin, int start, int end, String previous) {
+        String best = "";
+        boolean tagged = false;
+        for (int step = start; step <= end; step++) {
+            StopView stop = route.get((origin + step) % route.size());
+            if (stop.station() == null || !stop.station().isKnown() || stop.name().isBlank()
+                || stop.name().equals(previous) || stop.name().equals(route.get(origin).name())) continue;
+            // Client snapshots carry tag membership, but not the server's tag sizes.
+            if (!tagged || stop.station().hasTag()) {
+                best = stop.name();
+                tagged = stop.station().hasTag();
+            }
+        }
+        return best;
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     //  Construction
     // ═══════════════════════════════════════════════════════════════════════

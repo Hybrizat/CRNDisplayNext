@@ -5,6 +5,7 @@ import java.util.regex.Pattern;
 
 import com.hybrizat.crndisplaynext.display.ber.DepartureBoardGrid.Cell;
 import com.hybrizat.crndisplaynext.display.ber.DepartureBoardGrid.Column;
+import com.hybrizat.crndisplaynext.display.ber.LedCanvas.TrainLabel;
 
 import static com.hybrizat.crndisplaynext.display.ber.LedCanvas.Align.*;
 
@@ -15,6 +16,7 @@ final class JRELedLayout {
 
     private static final Pattern CLOCK = Pattern.compile("[0-9]{1,2}:[0-9]{2}");
     private static final int COLON_WIDTH = 4;
+    private static final int TRAIN_HEIGHT = 32;
 
     record Service(String name, int badge, int ink) {}
 
@@ -30,32 +32,46 @@ final class JRELedLayout {
 
     static LedCanvas train(Train frame) {
         int w = frame.width;
-        LedCanvas canvas = new LedCanvas(w, 32, frame.background);
+        LedCanvas canvas = new LedCanvas(w, TRAIN_HEIGHT, frame.background);
         Service service = frame.service;
+        TrainLabel label = LedCanvas.trainLabel(service.name, TRAIN_HEIGHT);
         if (frame.destination.isBlank() && frame.nextStop.isBlank()) {
-            int labelWidth = Math.min(w - 4, LedCanvas.textWidth(service.name, 21) + 12);
-            service(canvas, service, 21, (w - labelWidth) / 2, 4, labelWidth, 24);
+            if (label != null) {
+                int labelWidth = Math.min(w - 4, label.normalWidth() + 12);
+                drawTrainService(canvas, service, label, frame.background, (w - labelWidth) / 2, labelWidth);
+            }
             return canvas;
         }
 
         int left = 2;
-        if (!service.name.isBlank()) {
-            int serviceWidth = Math.min(w * 43 / 100, Math.max(w / 3, LedCanvas.textWidth(service.name, 16) + 8));
-            service(canvas, service, 16, left, 3, serviceWidth, 26);
+        if (label != null) {
+            int serviceWidth = Math.min(w * 43 / 100, Math.max(w / 3, label.normalWidth() + 8));
+            drawTrainService(canvas, service, label, frame.background, left, serviceWidth);
             left += serviceWidth + 5;
         }
         int mainWidth = w - left - 2;
-        if (frame.nextStop.isBlank()) {
-            canvas.text(frame.destination, frame.ink, 26, left, 2, mainWidth, 28, CENTER, true);
-        } else {
-            canvas.text(frame.destination, frame.ink, 17, left, 1, mainWidth, 15, CENTER, true);
-            canvas.text(frame.nextStop, frame.ink, 15, left, 17, mainWidth, 14, CENTER, true);
+        boolean hasNextStop = !frame.nextStop.isBlank();
+        int rowHeight = hasNextStop ? TRAIN_HEIGHT / 2 : TRAIN_HEIGHT;
+        canvas.trainText(LedCanvas.trainLabel(frame.destination, rowHeight),
+            frame.ink, left, 0, mainWidth, rowHeight, frame.background);
+        if (hasNextStop) {
+            canvas.trainText(LedCanvas.trainLabel(frame.nextStop, rowHeight),
+                frame.ink, left, rowHeight, mainWidth, rowHeight, frame.background);
         }
         return canvas;
     }
 
+    private static void drawTrainService(LedCanvas canvas, Service service, TrainLabel label, int background, int x, int w) {
+        int height = TRAIN_HEIGHT - 4;
+        if (service.badge != 0) canvas.fill(x, 2, w, height, service.badge);
+        int padding = Math.min(2, w / 4);
+        canvas.trainText(label, service.ink, x + padding, 2, w - 2 * padding, height,
+            service.badge == 0 ? background : service.badge);
+    }
+
     static int trainWidth(int maxWidth, int blockWidth, int blockHeight) {
-        return Math.clamp(Math.round(32f * Math.max(1, blockWidth - 4) / Math.max(1, blockHeight - 4)), 64, maxWidth);
+        float width = (float) TRAIN_HEIGHT * Math.max(1, blockWidth - 4) / Math.max(1, blockHeight - 4);
+        return Math.clamp(Math.round(width), 64, maxWidth);
     }
 
     static LedCanvas board(Board frame, boolean showDelay, String emptyMessage, String languageCode) {
@@ -164,12 +180,5 @@ final class JRELedLayout {
         int size = nominalSize;
         while (size > smallest && LedCanvas.textWidth(text, size) > width) size--;
         return size;
-    }
-
-    private static void service(LedCanvas canvas, Service service, int size, int x, int y, int w, int h) {
-        if (service.name.isBlank() || w < 2) return;
-        if (service.badge != 0) canvas.fill(x, y, w, h, service.badge);
-        int pad = Math.min(2, w / 4);
-        canvas.text(service.name, service.ink, size, x + pad, y + 1, w - 2 * pad, h - 2, CENTER, false);
     }
 }
