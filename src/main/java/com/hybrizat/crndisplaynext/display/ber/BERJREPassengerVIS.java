@@ -30,6 +30,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Vector3f;
 
 import java.awt.*;
+import java.awt.font.TextLayout;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.IdentityHashMap;
@@ -68,6 +70,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     private static final Color PASSED_COLOR = new Color(80, 80, 80); // Gray for passed stations
 
     private static final int FONT_STOPS = 22, FONT_TIME = 14;
+    private static final int STOP_RADIUS = 11;
     /** Smallest size a vertical station name may shrink to before it is allowed to clip. */
     private static final int FONT_STOPS_MIN = 10;
 
@@ -323,11 +326,13 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             boolean active = !isPassed;
 
             if (active) {
-                g.setColor(WHITE_BG); g.fillOval(cx - 11, cy - 11, 22, 22);
-                g.setColor(DARK_BG); g.drawOval(cx - 11, cy - 11, 22, 22);
+                drawStopCircle(g, cx, cy, STOP_RADIUS, WHITE_BG);
                 // JR East highlights the station the train is bound for — the one it
                 // stands at while dwelling, the one it is approaching while running.
                 if (i == curr) { g.setColor(CURRENT_COLOR); g.fillOval(cx - 9, cy - 9, 18, 18); }
+                if (visitState == StopVisitState.UPCOMING) {
+                    eta(g, tf, stops.get(i), cx, cy, STOP_RADIUS, now);
+                }
             } else {
                 // Passed stations: small gray dot
                 g.setColor(PASSED_COLOR); g.fillOval(cx - 5, cy - 5, 10, 10);
@@ -353,18 +358,6 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             } else {
                 Color bound = toAwt(stops.get(curr).routeColor(), rc);
                 drawTravelArrow(g, Math.max(x, cellLeft - TRAVEL_ARROW_W), ptrY, barH, bound);
-            }
-        }
-
-        // Travel times inside bars (draw_times) - only for upcoming stations
-        for (int i = 0; i < n; i++) {
-            StopVisitState visitState = stops.get(i).visitState();
-            if (visitState == StopVisitState.UPCOMING) {
-                int localI = i;
-                int ptr = (localI % perLine) * stopsW;
-                int line = (localI < perLine) ? 1 : 2;
-                int lY = y + hLine * line + topPad * (line - 1);
-                eta(g, tf, stops.get(i), x + ptr + stopsW / 2, lY + barH / 2 + 5, now);
             }
         }
 
@@ -419,7 +412,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         VisRingLayout ring = new VisRingLayout(SW, UH, SH);
         var positions = ring.stops(stops.size());
         int labelWidth = ring.labelWidth(stops.size());
-        int radius = Math.clamp(labelWidth / 3, 2, 7);
+        int radius = Math.clamp(labelWidth / 2, 2, STOP_RADIUS);
         int active = -1;
         Stroke previousStroke = g.getStroke();
         g.setStroke(new BasicStroke(22, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
@@ -457,18 +450,16 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             if (dwelling && i == active) {
                 drawRingPointer(g, point, labelWidth);
             } else {
-                g.setColor(stop.isPassed() ? INACTIVE : i == active ? CURRENT_COLOR : WHITE_BG);
-                g.fillOval(x - radius, y - radius, radius * 2, radius * 2);
-                g.setColor(DARK_BG);
-                g.drawOval(x - radius, y - radius, radius * 2, radius * 2);
+                Color fill = stop.isPassed() ? INACTIVE : i == active ? CURRENT_COLOR : WHITE_BG;
+                drawStopCircle(g, x, y, radius, fill);
+                if (stop.visitState() == StopVisitState.UPCOMING) {
+                    eta(g, timeFont, stop, x, y, radius, now);
+                }
             }
             g.setColor(stop.isPassed() ? PASSED_COLOR : DARK_BG);
             int top = position.lowerRow() ? y + 16 : UH + 6;
             int bottom = position.lowerRow() ? SH - 7 : y - 16;
             drawRingName(g, stop.name(), x, top, bottom, labelWidth, position.lowerRow());
-            if (stop.visitState() == StopVisitState.UPCOMING) {
-                eta(g, timeFont, stop, x, y + (position.lowerRow() ? -17 : 27), now);
-            }
         }
     }
 
@@ -525,12 +516,27 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             new int[]{barY, barY, midY, barY + barH, barY + barH}, 5);
     }
 
-    private void eta(Graphics2D g, Font tf, TrainView.StopView s, int cx, int top, long now) {
-        long t = s.scheduledArrival() - now;
-        if (t <= 0) return;
-        String v = String.valueOf(Math.max(0, t / 20 / 60));
-        g.setFont(tf); g.setColor(DARK_BG);
-        g.drawString(v, cx - g.getFontMetrics().stringWidth(v)/2, top);
+    private static void drawStopCircle(Graphics2D g, int cx, int cy, int radius, Color fill) {
+        g.setColor(fill);
+        g.fillOval(cx - radius, cy - radius, radius * 2, radius * 2);
+        g.setColor(DARK_BG);
+        g.drawOval(cx - radius, cy - radius, radius * 2, radius * 2);
+    }
+
+    private static void eta(Graphics2D g, Font font, TrainView.StopView stop, int cx, int cy, int radius, long now) {
+        long remaining = stop.scheduledArrival() - now;
+        if (remaining <= 0) return;
+        String minutes = Long.toString(remaining / 1200);
+        TextLayout label = new TextLayout(minutes, font, g.getFontRenderContext());
+        var bounds = label.getBounds();
+        // Fit the ink rectangle's diagonal inside the circle, including multi-digit times.
+        double diagonal = Math.hypot(bounds.getWidth(), bounds.getHeight());
+        double scale = Math.min(1, (2 * radius - 3) / diagonal);
+        AffineTransform transform = AffineTransform.getTranslateInstance(cx, cy);
+        transform.scale(scale, scale);
+        transform.translate(-bounds.getCenterX(), -bounds.getCenterY());
+        g.setColor(DARK_BG);
+        g.fill(label.getOutline(transform));
     }
 
     private void oos(Graphics2D g, boolean nb) {
