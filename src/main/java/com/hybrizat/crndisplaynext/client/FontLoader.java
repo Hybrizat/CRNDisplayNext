@@ -45,6 +45,8 @@ public final class FontLoader {
     private static final Map<Long, Font> cache = new HashMap<>();
     /** System default faces, keyed by style + size (see {@link #logicalFor}). */
     private static final Map<Long, Font> LOGICAL_CACHE = new HashMap<>();
+    /** Whether a face is meant to look bold, cached per derived Font instance. */
+    private static final Map<Font, Boolean> BOLD_CACHE = new HashMap<>();
 
     // User-provided ShinGo (priority 1)
     private static Font shingoMedium, shingoBold, shingoLight;
@@ -178,6 +180,21 @@ public final class FontLoader {
 
     /** Applies the fallback chain before measuring or drawing a complete line of text. */
     public static TextLayout layout(Font primary, String text, FontRenderContext context) {
+        if (primary != null) {
+            // Common case: the primary face covers every glyph. A plain TextLayout is
+            // identical to one built from an AttributedString that assigns the same font
+            // to every character, without the per-character attribute bookkeeping.
+            boolean covered = true;
+            for (int i = 0; i < text.length(); ) {
+                int codePoint = text.codePointAt(i);
+                if (!primary.canDisplay(codePoint)) {
+                    covered = false;
+                    break;
+                }
+                i += Character.charCount(codePoint);
+            }
+            if (covered) return new TextLayout(text, primary, context);
+        }
         AttributedString styled = new AttributedString(text);
         for (int i = 0; i < text.length();) {
             int codePoint = text.codePointAt(i);
@@ -233,8 +250,9 @@ public final class FontLoader {
      * regular fallback for a bold station name.
      */
     private static boolean wantsBold(Font primary) {
-        return (primary.getStyle() & Font.BOLD) != 0
-            || primary.getFontName(Locale.ROOT).toLowerCase(Locale.ROOT).contains("bold");
+        return BOLD_CACHE.computeIfAbsent(primary, font ->
+            (font.getStyle() & Font.BOLD) != 0
+                || font.getFontName(Locale.ROOT).toLowerCase(Locale.ROOT).contains("bold"));
     }
 
     /**

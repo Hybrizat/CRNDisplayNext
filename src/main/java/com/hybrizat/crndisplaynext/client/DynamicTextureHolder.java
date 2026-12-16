@@ -42,6 +42,9 @@ public class DynamicTextureHolder implements AutoCloseable {
     private Fit fit = Fit.CONTAIN;
     /** ARGB painted behind the image inside the texture, so letterbox bars are opaque. */
     private int clearColor = 0x00000000;
+    /** Scratch canvas and pixel buffer reused across repaints; sized to the texture. */
+    private BufferedImage scratch;
+    private int[] pixelBuffer;
     private boolean ready, closed;
 
     public DynamicTextureHolder(int w, int h) {
@@ -90,6 +93,8 @@ public class DynamicTextureHolder implements AutoCloseable {
     private void freeGl() {
         if (texture != null) { Minecraft.getInstance().getTextureManager().release(id); texture.close(); texture = null; }
         if (image != null) { image.close(); image = null; }
+        scratch = null;
+        pixelBuffer = null;
         ready = false;
     }
 
@@ -112,31 +117,25 @@ public class DynamicTextureHolder implements AutoCloseable {
         sourceWidth = src.getWidth();
         sourceHeight = src.getHeight();
 
-        // Always repaint into a fresh buffer so nothing from the previous image (bars,
-        // transparent pixels) survives into the new one.
-        BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-        var g = scaled.createGraphics();
-        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
-                           java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        // Opaque base: the bars (and any transparent pixel of the source) must not show
-        // what is behind the display. The renderer then only needs a single quad.
-        g.setColor(new java.awt.Color(clearColor, true));
-        g.fillRect(0, 0, width, height);
-        if (fit == Fit.STRETCH || sourceWidth <= 0 || sourceHeight <= 0) {
-            g.drawImage(src, 0, 0, width, height, null);
-        } else {
-            double sx = (double) width / sourceWidth;
-            double sy = (double) height / sourceHeight;
-            double s = fit == Fit.COVER ? Math.max(sx, sy) : Math.min(sx, sy);
-            int dw = Math.max(1, (int) Math.round(sourceWidth * s));
-            int dh = Math.max(1, (int) Math.round(sourceHeight * s));
-            g.drawImage(src, (width - dw) / 2, (height - dh) / 2, dw, dh, null);
-        }
-        g.dispose();
+        int total = width * height;
+        if (pixelBuffer == null || pixelBuffer.length != total) pixelBuffer = new int[total];
 
-        for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
-                image.setPixelRGBA(x, y, argbToAbgr(scaled.getRGB(x, y)));
+        BufferedImage composed = src;
+        if (!ImageCompositor.canCopyDirectly(src, width, height)) {
+            // Reuse the scratch canvas; composeInto resets it first so nothing from the
+            // previous image (bars, transparent pixels) survives into the new one.
+            if (scratch == null || scratch.getWidth() != width || scratch.getHeight() != height) {
+                scratch = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            }
+            ImageCompositor.composeInto(src, scratch, width, height, fit, clearColor);
+            composed = scratch;
+        }
+        // One bulk read instead of a getRGB call per pixel.
+        composed.getRGB(0, 0, width, height, pixelBuffer, 0, width);
+
+        for (int y = 0, i = 0; y < height; y++)
+            for (int x = 0; x < width; x++, i++)
+                image.setPixelRGBA(x, y, argbToAbgr(pixelBuffer[i]));
     }
 
     public void upload() { if (texture != null) texture.upload(); }

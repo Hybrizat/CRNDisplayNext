@@ -23,11 +23,12 @@ public final class LedSurface<T> {
     private static final float DEPTH = 0.02f;
 
     private final Frame[] frames = {new Frame(), new Frame()};
+    private final Vector3f position = new Vector3f();
     private volatile T content;
     private int lastActive;
 
     void update(T next) {
-        if (next.equals(content)) return;
+        if (next == content || next.equals(content)) return;
         content = next;
     }
 
@@ -78,10 +79,11 @@ public final class LedSurface<T> {
         }
     }
 
-    private static void quad(BERGraphics<AdvancedDisplayBlockEntity> graphics, int light,
-                             DynamicTextureHolder texture, float x, float y, float z, float w, float h,
-                             float uStart, float uWidth) {
-        RenderUtils.renderTexture(texture.getId(), graphics, new Vector3f(x, y, z), w, h, uStart, 0, uWidth, 1,
+    private void quad(BERGraphics<AdvancedDisplayBlockEntity> graphics, int light,
+                      DynamicTextureHolder texture, float x, float y, float z, float w, float h,
+                      float uStart, float uWidth) {
+        position.set(x, y, z);
+        RenderUtils.renderTexture(texture.getId(), graphics, position, w, h, uStart, 0, uWidth, 1,
             graphics.blockEntity().getBlockState().getValue(HorizontalDirectionalBlock.FACING),
             DLColor.WHITE, light, false);
     }
