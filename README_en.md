@@ -47,11 +47,15 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 
 ### Destination Indicators
 
-- **Front** uses an E233-style full-colour LED matrix. The left cell shows the category throughout the run and falls back to the line name when the category is unset. The right cell can show the destination or the line name. A repeated line name is shown once
-- **Side** offers three layouts
-  - Next Stop (2-row) shows the category on the left, the destination at upper right and 次は ○○ at lower right
-  - Destination shows the category and destination
-  - Line name centres the line name
+- **Front** uses an E233-style full-colour LED matrix; **Side** uses a dot-matrix layout
+- Both share one set of settings:
+  - **Preset**: Custom / E233 Chuo / E233 Commuter / E235 Loop; picking a preset overrides the per-column values, and switching back to Custom restores the last custom values
+  - **Left**: Auto (category first, line name when none) / Category / Line name / Train name / Hidden
+  - **Main**: Destination / Line name / Destination ⇄ Line name / Loop direction / Direction ⇄ Line name; Front also has a full-width “Line name only” mode
+  - **Next stop** (Side only): Off / Always / Stopped only / Moving only
+  - **Alternate interval**: 2–10 seconds
+- Text that does not fit shrinks down to 50% of its normal size, then scrolls horizontally
+- “Loop direction” names tagged stations in the forward half of the loop (or the farthest stop when none is tagged), separated by “・”
 
 ### Passenger VIS
 
@@ -62,6 +66,7 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 - Long station names shrink to the vertical space available instead of being clipped
 - A loop timetable (cyclic) switches to the ring layout and draws one turn only: a repeated closing station is deduplicated and the arc already covered stays greyed
 - Stations already passed are greyed out, and nothing is projected into the next cycle
+- Minutes to arrival are drawn inside each upcoming stop's circle and shrink to fit the circle when longer; the same goes for loop and linear displays
 - Multi-block VIS panels on assembled trains detect the full panel size before the first draw. Status messages such as “Do not board” use per-character font fallback
 - Toggles for line colour, do-not-board text, connections, on-board stats and carriage index
 
