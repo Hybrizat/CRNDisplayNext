@@ -53,6 +53,9 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
 
     // Canvas (e235_0/__init__.py)
     private static final int SW = 730, SH = 420, UH = 130;
+    // Only the render thread paints here. draw() clears both halves, then each
+    // holder copies its own pixels synchronously before the next display draws.
+    private static final BufferedImage CANVAS = new BufferedImage(SW, SH, BufferedImage.TYPE_INT_RGB);
     // Lower LCD (constants.py STOPS_*)
     private static final int STOPS_WIDTH = 42;
     private static final int STOPS_BAR_HEIGHT = 30;
@@ -171,7 +174,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
 
     private void repaint(DynamicTextureHolder holder, TrainView view, JREVISSettings cfg, Level lv,
                          boolean circular, VisRoutePages.Page page, VisConnections.Page transfers) {
-        BufferedImage img = new BufferedImage(SW, SH, BufferedImage.TYPE_INT_RGB);
+        BufferedImage img = CANVAS;
         Graphics2D g2 = img.createGraphics();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -656,8 +659,11 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             g.drawString(ch, cx - cw / 2, baseline);
         }
     }
-    public static void clearConnections() {
+    public static void clear() {
         VisConnections.clear();
+        H.values().forEach(entry -> entry.holder.close());
+        H.clear();
+        VisDoorIndicator.releaseTextures();
     }
 
     /**

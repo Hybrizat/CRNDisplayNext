@@ -15,9 +15,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * Server→Client: one chunk of an image (see FetchImagePayload).
  *
- * <p>The client reassembles chunks by position; once the final chunk arrives,
- * the full image is handed to the display texture holder and, if open, to the
- * image-settings screen (live preview).</p>
+ * The position field carries a client request token echoed by the server.
+ * Only the originating display or preview accepts the completed image.
  */
 public record ImageDataPayload(BlockPos pos, int seq, int total, byte[] chunk) implements CustomPacketPayload {
 

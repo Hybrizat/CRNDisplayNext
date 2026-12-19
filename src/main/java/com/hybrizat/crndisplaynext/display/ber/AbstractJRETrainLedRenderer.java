@@ -55,8 +55,9 @@ abstract class AbstractJRETrainLedRenderer<S extends JRETrainSignSettings>
             String text = CustomLanguage.translate(CRN_TEXT + (noBoard ? "do_not_board" : "not_in_service")).getString();
             int ink = settings.getFontColor().getAsARGB();
             var status = new JRELedLayout.Service(text, 0, ink);
-            pages = new Pages(new JRELedLayout.Train(width, status, "", "", ink,
+            var updated = new Pages(new JRELedLayout.Train(width, status, "", "", ink,
                 settings.getBackColor().getAsARGB()), null, settings.intervalSeconds());
+            if (!updated.equals(pages)) pages = updated;
             return;
         }
 

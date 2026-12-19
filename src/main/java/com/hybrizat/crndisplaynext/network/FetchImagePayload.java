@@ -17,6 +17,7 @@ import java.util.Arrays;
 
 /**
  * Client→Server: request image for a URL (from cache or fresh download).
+ * The packed position is an opaque client token, echoed for wire compatibility.
  * The server answers with one or more chunked ImageDataPayload packets,
  * sent on the server main thread (the download itself is async).
  */
@@ -36,8 +37,8 @@ public record FetchImagePayload(BlockPos pos, String url) implements CustomPacke
     public static void handle(FetchImagePayload p, IPayloadContext ctx) {
         // INFO so an ordinary log shows whether the packet reaches the server at all;
         // the client-side request that leads here is rate-limited, so this cannot flood.
-        CRNDisplayNextMod.LOGGER.info("[FetchImg] request from {} for {} at {}",
-            ctx.player().getName().getString(), p.url(), p.pos());
+        CRNDisplayNextMod.LOGGER.info("[FetchImg] request from {} for {} (request {})",
+            ctx.player().getName().getString(), p.url(), p.pos().asLong());
         ctx.enqueueWork(() -> {
             var server = ctx.player().getServer();
             if (server == null) {
@@ -81,7 +82,7 @@ public record FetchImagePayload(BlockPos pos, String url) implements CustomPacke
     public static void request(BlockPos pos, String url) {
         // Diagnostic: proves how often the client actually asks. If this appears
         // thousands of times a second, the caller's in-flight guard is broken.
-        CRNDisplayNextMod.LOGGER.info("[FetchImg] client requesting {} at {}", url, pos);
+        CRNDisplayNextMod.LOGGER.info("[FetchImg] client requesting {} (request {})", url, pos.asLong());
         PacketDistributor.sendToServer(new FetchImagePayload(pos, url));
     }
 }

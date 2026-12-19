@@ -1,12 +1,14 @@
 package com.hybrizat.crndisplaynext.client;
 
+import net.minecraft.core.BlockPos;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Reassembles chunked image data delivered by the server (see ImageDataPayload).
  *
- * <p>Transfers are keyed by block position. A transfer completes once every
+ * <p>Transfers are keyed by unique request IDs. A transfer completes once every
  * chunk of the same generation (same total count) has arrived; the fully
  * reassembled byte array is returned exactly once.</p>
  */
@@ -35,6 +37,14 @@ public final class ImageReassembler {
     private static final Map<Long, State> states = new ConcurrentHashMap<>();
 
     private ImageReassembler() {}
+
+    // The server echoes the packed position verbatim without looking up a block.
+    // Use its 64 bits as a client-side token, preserving the existing wire format.
+    private static long requestId;
+
+    public static BlockPos nextRequest() {
+        return BlockPos.of(++requestId);
+    }
 
     private static void sweepStale() { // caller must hold the states lock
         long now = System.currentTimeMillis();

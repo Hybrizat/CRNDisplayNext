@@ -48,7 +48,9 @@ final class VisConnections {
         }
         var data = CACHE.computeIfAbsent(key, ignored -> new VisConnections());
         data.lastSeen = now;
-        int interval = data.pending ? TIMEOUT : data.lines.isEmpty() ? 40 : 100;
+        // Retry early once while CRN initialises the timetable.
+        boolean retry = data.generation == 1 && data.lines.isEmpty();
+        int interval = data.pending ? TIMEOUT : retry ? 40 : 100;
         if (data.generation == 0 || now - data.requested >= interval) data.request(key, now);
         return select(data.lines, now - data.started);
     }

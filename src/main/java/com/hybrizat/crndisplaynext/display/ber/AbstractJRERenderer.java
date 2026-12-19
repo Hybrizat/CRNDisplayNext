@@ -107,8 +107,10 @@ public abstract class AbstractJRERenderer<S extends AbstractJRESettings>
             rows.add(departure(entry, settings, arrowSide(raw, left, right, platformSuffix)));
         }
         String status = showStatus ? statusText(lastDepartures, rows) : "";
-        board = new JRELedLayout.Board(width, height, bands, grid, List.copyOf(rows), status, platformSuffix, settings.showStopovers(),
+        var next = new JRELedLayout.Board(width, height, bands, grid, List.copyOf(rows), status, platformSuffix, settings.showStopovers(),
             settings.getFontColor().getAsARGB(), settings.getBackColor().getAsARGB());
+        // Keep the identity fast path in LedSurface on unchanged CRN updates.
+        if (!next.equals(board)) board = next;
     }
 
     private JRELedLayout.Departure departure(DisplayEntry entry, S settings, int arrow) {

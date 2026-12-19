@@ -2,6 +2,7 @@ package com.hybrizat.crndisplaynext.client.screen;
 
 import com.hybrizat.crndisplaynext.CRNDisplayNextMod;
 import com.hybrizat.crndisplaynext.client.DynamicTextureHolder;
+import com.hybrizat.crndisplaynext.client.ImageReassembler;
 import com.hybrizat.crndisplaynext.display.settings.GraphicsDisplaySettings;
 import com.hybrizat.crndisplaynext.network.FetchImagePayload;
 import com.hybrizat.crndisplaynext.network.RequestCachePayload;
@@ -89,9 +90,8 @@ public class GraphicsImageWindow extends DLWindow {
     /** Called by the {@code ImageDataPayload} handler once a full image arrived. */
     public static void onImageData(BlockPos pos, byte[] data) {
         GraphicsImageWindow win = openInstance;
-        // A null pos means the picker could not resolve its display: it still
-        // works as a browser, but it cannot claim a specific display's image.
-        if (win != null && win.bePos != null && win.bePos.equals(pos)) {
+        if (win != null && pos.equals(win.previewRequest)) {
+            win.previewRequest = null;
             win.showPreview(data);
         }
     }
@@ -146,6 +146,7 @@ public class GraphicsImageWindow extends DLWindow {
     private String urlDraft;
     private boolean tabCache;
     private Component status;
+    private BlockPos previewRequest;
     private long previewRequestedAt;
 
     /** Preview texture; created lazily so an unused picker allocates nothing. */
@@ -186,6 +187,7 @@ public class GraphicsImageWindow extends DLWindow {
             return;
         }
         released = true;
+        cancelPreview();
         if (openInstance == this) {
             openInstance = null;
         }
@@ -279,6 +281,12 @@ public class GraphicsImageWindow extends DLWindow {
 
     // ── URL handling ───────────────────────────────────────────────────
 
+    private void cancelPreview() {
+        if (preview != null) preview.cancelLoad();
+        if (previewRequest != null) ImageReassembler.drop(previewRequest.asLong());
+        previewRequest = null;
+    }
+
     private void requestPreview() {
         String u = urlDraft == null ? "" : urlDraft.trim();
         if (u.isEmpty()) {
@@ -298,7 +306,9 @@ public class GraphicsImageWindow extends DLWindow {
         previewRequestedAt = System.currentTimeMillis();
         previewPending = true;
         status = TextUtils.text("Requesting from server...");
-        FetchImagePayload.request(bePos, u);
+        cancelPreview();
+        previewRequest = ImageReassembler.nextRequest();
+        FetchImagePayload.request(previewRequest, u);
     }
 
     /**
@@ -490,6 +500,7 @@ public class GraphicsImageWindow extends DLWindow {
     public void tick() {
         if (previewRequestedAt > 0 && previewPending
                 && System.currentTimeMillis() - previewRequestedAt > PREVIEW_TIMEOUT_MS) {
+            cancelPreview();
             previewRequestedAt = 0;
             previewPending = false;
             status = TextUtils.text("Server did not deliver the image - check the URL and the log");

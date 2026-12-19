@@ -42,10 +42,11 @@ public class DynamicTextureHolder implements AutoCloseable {
     private Fit fit = Fit.CONTAIN;
     /** ARGB painted behind the image inside the texture, so letterbox bars are opaque. */
     private int clearColor = 0x00000000;
-    /** Scratch canvas and pixel buffer reused across repaints; sized to the texture. */
-    private BufferedImage scratch;
-    private int[] pixelBuffer;
     private boolean ready, closed;
+    private int loadGeneration;
+
+    /** Ignore a superseded decode without blanking the current texture. */
+    public void cancelLoad() { loadGeneration++; }
 
     public DynamicTextureHolder(int w, int h) {
         this.width = w; this.height = h;
@@ -93,8 +94,6 @@ public class DynamicTextureHolder implements AutoCloseable {
     private void freeGl() {
         if (texture != null) { Minecraft.getInstance().getTextureManager().release(id); texture.close(); texture = null; }
         if (image != null) { image.close(); image = null; }
-        scratch = null;
-        pixelBuffer = null;
         ready = false;
     }
 
@@ -117,25 +116,23 @@ public class DynamicTextureHolder implements AutoCloseable {
         sourceWidth = src.getWidth();
         sourceHeight = src.getHeight();
 
-        int total = width * height;
-        if (pixelBuffer == null || pixelBuffer.length != total) pixelBuffer = new int[total];
-
+        boolean opaque = ImageCompositor.canCopyDirectly(src, width, height);
         BufferedImage composed = src;
-        if (!ImageCompositor.canCopyDirectly(src, width, height)) {
-            // Reuse the scratch canvas; composeInto resets it first so nothing from the
-            // previous image (bars, transparent pixels) survives into the new one.
-            if (scratch == null || scratch.getWidth() != width || scratch.getHeight() != height) {
-                scratch = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-            }
-            ImageCompositor.composeInto(src, scratch, width, height, fit, clearColor);
-            composed = scratch;
+        if (!opaque) {
+            // Static images only need the composition buffer during upload.
+            composed = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            ImageCompositor.composeInto(src, composed, width, height, fit, clearColor);
         }
-        // One bulk read instead of a getRGB call per pixel.
-        composed.getRGB(0, 0, width, height, pixelBuffer, 0, width);
-
-        for (int y = 0, i = 0; y < height; y++)
-            for (int x = 0; x < width; x++, i++)
-                image.setPixelRGBA(x, y, argbToAbgr(pixelBuffer[i]));
+        // Both RGB and ARGB use packed R/G/B. Row reads respect subimage offsets
+        // and stride without retaining a full pixel array per display.
+        int alpha = opaque ? 0xFF000000 : 0;
+        int[] row = new int[width];
+        var raster = composed.getRaster();
+        for (int y = 0; y < height; y++) {
+            raster.getDataElements(0, y, width, 1, row);
+            for (int x = 0; x < width; x++)
+                image.setPixelRGBA(x, y, argbToAbgr(row[x] | alpha));
+        }
     }
 
     public void upload() { if (texture != null) texture.upload(); }
@@ -155,6 +152,7 @@ public class DynamicTextureHolder implements AutoCloseable {
         Runnable ok = onSuccess == null ? () -> {} : onSuccess;
         Runnable fail = onFailure == null ? () -> {} : onFailure;
         if (closed || data == null || data.length == 0) { fail.run(); return; }
+        int generation = ++loadGeneration;
         CompletableFuture.runAsync(() -> {
             BufferedImage bi;
             try {
@@ -165,12 +163,14 @@ public class DynamicTextureHolder implements AutoCloseable {
             }
             if (bi == null) {
                 LOG.warn("Cannot decode delivered image bytes");
-                Minecraft.getInstance().execute(fail);
+                Minecraft.getInstance().execute(() -> {
+                    if (!closed && generation == loadGeneration) fail.run();
+                });
                 return;
             }
             final BufferedImage img = bi;
             Minecraft.getInstance().execute(() -> {
-                if (closed) { fail.run(); return; }
+                if (closed || generation != loadGeneration) return;
                 copyFromBuffered(img);
                 upload();
                 ready = true;

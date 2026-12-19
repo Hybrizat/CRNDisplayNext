@@ -33,20 +33,31 @@ public final class TextureHolderSweeper {
 
     private TextureHolderSweeper() {}
 
+    public static void onLogout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        reset();
+        lastLevel = null;
+    }
+
+    private static void reset() {
+        ThroughTerminusCache.clear();
+        BERJREPassengerVIS.clear();
+        BERJREGraphics.cleanup(true);
+        ImageReassembler.clear();
+        LedSurface.cleanup(true, clientTicks);
+    }
+
     public static void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ClientLevel level)) return;
         // A world change invalidates anything keyed by train ids: the ids and tracking
         // sessions of the previous world's trains must not be shown for this one's board.
         if (lastLevel != level) {
             lastLevel = level;
-            ThroughTerminusCache.clear();
-            BERJREPassengerVIS.clearConnections();
-            LedSurface.cleanup(true, clientTicks);
+            reset();
         }
         clientTicks++;
         if (++tickCounter % CLEANUP_INTERVAL_TICKS != 0) return;
         try {
-            BERJREGraphics.cleanup();
+            BERJREGraphics.cleanup(false);
             BERJREPassengerVIS.cleanup();
             LedSurface.cleanup(false, clientTicks);
         } catch (Exception e) {
