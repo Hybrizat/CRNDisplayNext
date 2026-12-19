@@ -9,6 +9,7 @@ import de.mrjulsen.crn.data.settings.GlobalSettings;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Works out which stretch of a train's run a display should show, honouring CRN's
@@ -128,6 +129,12 @@ public final class RouteResolver {
      * @return the station, or {@code null} when the run is not cyclic or cannot be read
      */
     public static StationRef majorStationAhead(JourneySnapshot journey, int entryIndex) {
+        return majorStationAhead(journey, entryIndex, RouteResolver::stationImportance);
+    }
+
+    /** A server batch can supply a shared index. Only valid loop calls need it. */
+    public static StationRef majorStationAhead(JourneySnapshot journey, int entryIndex,
+                                                Supplier<Map<String, Integer>> index) {
         if (journey == null || !journey.cyclic()) return null;
         List<StopSnapshot> all = journey.stops();
         int n = all.size();
@@ -139,7 +146,7 @@ public final class RouteResolver {
         }
         if (pos < 0) return null;
 
-        Map<String, Integer> importance = stationImportance();
+        Map<String, Integer> importance = index.get();
         // Never name the next stop, and never name anything more than half a loop away.
         int limit = Math.max(2, n / 2);
         StationRef best = null;
@@ -161,14 +168,15 @@ public final class RouteResolver {
     }
 
     /** Station (and tag) name → number of stations in its tag, from the server settings. */
-    private static Map<String, Integer> stationImportance() {
+    public static Map<String, Integer> stationImportance() {
         if (!GlobalSettings.hasInstance()) return Map.of();
         try {
             Map<String, Integer> out = new HashMap<>();
             for (var tag : GlobalSettings.getInstance().getAllStationTags()) {
-                int size = tag.getAllStationNames().size();
+                var names = tag.getAllStationNames();
+                int size = names.size();
                 if (tag.getTagName() != null) out.merge(tag.getTagName().get(), size, Math::max);
-                for (String station : tag.getAllStationNames()) out.merge(station, size, Math::max);
+                for (String station : names) out.merge(station, size, Math::max);
             }
             return out;
         } catch (Exception e) {
