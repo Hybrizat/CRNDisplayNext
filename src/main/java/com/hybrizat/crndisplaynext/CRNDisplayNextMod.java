@@ -10,6 +10,7 @@ import com.hybrizat.crndisplaynext.network.ImageDataPayload;
 import com.hybrizat.crndisplaynext.network.RequestCachePayload;
 import com.hybrizat.crndisplaynext.network.RequestThroughTerminusPayload;
 import com.hybrizat.crndisplaynext.network.ThroughTerminusPayload;
+import com.hybrizat.crndisplaynext.network.VisConnectionsPayload;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -72,6 +73,12 @@ public class CRNDisplayNextMod {
             RequestThroughTerminusPayload.CODEC, RequestThroughTerminusPayload::handle);
         registrar.playToClient(ThroughTerminusPayload.TYPE,
             ThroughTerminusPayload.CODEC, ThroughTerminusPayload::handle);
+        // Older peers can still use CRN's full board query.
+        var vis = registrar.optional();
+        vis.playToServer(VisConnectionsPayload.Request.TYPE,
+            VisConnectionsPayload.Request.CODEC, VisConnectionsPayload.Request::handle);
+        vis.playToClient(VisConnectionsPayload.TYPE,
+            VisConnectionsPayload.CODEC, VisConnectionsPayload::handle);
         LOGGER.info("CRN Display Native Extended packets registered.");
     }
 }

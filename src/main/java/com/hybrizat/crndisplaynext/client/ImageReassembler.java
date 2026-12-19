@@ -1,101 +1,123 @@
 package com.hybrizat.crndisplaynext.client;
 
+import com.hybrizat.crndisplaynext.network.FetchImagePayload;
+import com.hybrizat.crndisplaynext.network.ImageDataPayload;
 import net.minecraft.core.BlockPos;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
-/**
- * Reassembles chunked image data delivered by the server (see ImageDataPayload).
- *
- * <p>Transfers are keyed by unique request IDs. A transfer completes once every
- * chunk of the same generation (same total count) has arrived; the fully
- * reassembled byte array is returned exactly once.</p>
- */
+/** Client main thread. One wire token per URL, separate lifetimes for every view. */
 public final class ImageReassembler {
+    public static final ImageReassembler CLIENT = new ImageReassembler();
+    private static final long IDLE_NS = 30_000_000_000L;
+    private final Map<String, Transfer> byUrl = new HashMap<>();
+    private final Map<Long, Transfer> byToken = new HashMap<>();
+    private final ArrayDeque<Transfer> waiting = new ArrayDeque<>();
+    private long nextId;
 
-    /** Defensive cap: reject absurdly large transfers (>16 MiB at 64 KiB/chunk). */
-    private static final int MAX_CHUNKS = 256;
-    /** Drop transfers that make no progress for this long (server died
-     *  mid-transfer, player disconnected, ...). Without this, the held
-     *  chunk arrays would leak until level change / display release. */
-    private static final long STALE_AFTER_MS = 30_000;
-
-    private static final class State {
-        final int total;
-        final byte[][] parts;
+    private final class Transfer {
+        final long id = ++nextId;
+        final String url;
+        final List<Subscription> views = new ArrayList<>();
+        long progress;
+        boolean failed;
+        byte[][] parts;
         int received;
-        long lastActive;
 
-        State(int total) {
-            this.total = total;
-            this.parts = new byte[total][];
-            this.lastActive = System.currentTimeMillis();
+        Transfer(String url) { this.url = url; }
+
+        void remove() {
+            byUrl.remove(url, this);
+            if (byToken.remove(id) == null) waiting.remove(this);
+            parts = null;
+            pump();
         }
     }
 
-    private static final Map<Long, State> states = new ConcurrentHashMap<>();
+    public final class Subscription {
+        private final Transfer transfer;
+        private final Consumer<byte[]> onReady;
 
-    private ImageReassembler() {}
+        private Subscription(Transfer transfer, Consumer<byte[]> onReady) {
+            this.transfer = transfer;
+            this.onReady = onReady;
+        }
 
-    // The server echoes the packed position verbatim without looking up a block.
-    // Use its 64 bits as a client-side token, preserving the existing wire format.
-    private static long requestId;
+        public boolean failedOrTimedOut() {
+            return transfer.failed || (transfer.progress != 0 && System.nanoTime() - transfer.progress > IDLE_NS);
+        }
 
-    public static BlockPos nextRequest() {
-        return BlockPos.of(++requestId);
-    }
-
-    private static void sweepStale() { // caller must hold the states lock
-        long now = System.currentTimeMillis();
-        for (java.util.Map.Entry<Long, State> e : states.entrySet()) {
-            if (now - e.getValue().lastActive > STALE_AFTER_MS) states.remove(e.getKey());
+        public void cancel() {
+            transfer.views.remove(this);
+            if (transfer.views.isEmpty()) transfer.remove();
         }
     }
 
-    /**
-     * Accept one chunk of an image transfer.
-     *
-     * @return the reassembled byte array when the final chunk arrived,
-     *         or null while more chunks are still expected.
-     */
-    public static byte[] onChunk(long key, int seq, int total, byte[] chunk) {
-        if (chunk == null || total <= 0 || total > MAX_CHUNKS || seq < 0 || seq >= total) {
-            return null;
+    public Subscription request(String url, Consumer<byte[]> onReady) {
+        Transfer transfer = byUrl.computeIfAbsent(url, Transfer::new);
+        var view = new Subscription(transfer, onReady);
+        transfer.views.add(view);
+        if (transfer.views.size() == 1) {
+            waiting.add(transfer);
+            pump();
         }
-        synchronized (states) {
-            sweepStale();
-            State st = states.get(key);
-            if (st == null || st.total != total) {
-                st = new State(total);
-                states.put(key, st);
+        return view;
+    }
+
+    // Queue large groups of different images locally. Waiting for a free slot
+    // does not count towards a view's network timeout.
+    private void pump() {
+        while (byToken.size() < 4 && !waiting.isEmpty()) {
+            Transfer transfer = waiting.remove();
+            transfer.progress = System.nanoTime();
+            byToken.put(transfer.id, transfer);
+            FetchImagePayload.request(BlockPos.of(transfer.id), transfer.url);
+        }
+    }
+
+    public void onChunk(ImageDataPayload packet) {
+        Transfer transfer = byToken.get(packet.pos().asLong());
+        int total = packet.total(), seq = packet.seq();
+        byte[] data = packet.chunk();
+        if (transfer == null) return;
+        if (total == 0 && seq == 0 && data.length == 0) {
+            transfer.failed = true;
+            transfer.remove();
+            return;
+        }
+        if (total < 1 || total > ImageDataPayload.MAX_CHUNKS || seq < 0 || seq >= total
+                || data.length == 0 || data.length > ImageDataPayload.CHUNK_SIZE) return;
+        if (transfer.parts == null) transfer.parts = new byte[total][];
+        byte[][] parts = transfer.parts;
+        if (parts.length != total || parts[seq] != null) return;
+        parts[seq] = data;
+        transfer.progress = System.nanoTime();
+        if (++transfer.received < total) return;
+        transfer.remove();
+
+        byte[] full = data;
+        if (total > 1) {
+            int length = 0;
+            for (byte[] part : parts) length += part.length;
+            full = new byte[length];
+            int offset = 0;
+            for (byte[] part : parts) {
+                System.arraycopy(part, 0, full, offset, part.length);
+                offset += part.length;
             }
-            if (st.parts[seq] != null) return null; // duplicate chunk
-            st.parts[seq] = chunk;
-            st.lastActive = System.currentTimeMillis();
-            st.received++;
-            if (st.received < total) return null;
-
-            states.remove(key);
-            int len = 0;
-            for (byte[] part : st.parts) len += part.length;
-            byte[] out = new byte[len];
-            int off = 0;
-            for (byte[] part : st.parts) {
-                System.arraycopy(part, 0, out, off, part.length);
-                off += part.length;
-            }
-            return out;
         }
+        for (var view : transfer.views) view.onReady.accept(full);
+        transfer.views.clear();
     }
 
-    /** Drop pending transfer state (display removed or level changed). */
-    public static void drop(long key) {
-        synchronized (states) { states.remove(key); }
-    }
-
-    /** Drop all pending transfer state. */
-    public static void clear() {
-        synchronized (states) { states.clear(); }
+    public void clear() {
+        waiting.clear();
+        byUrl.clear();
+        byToken.clear();
     }
 }

@@ -5,7 +5,6 @@ import com.hybrizat.crndisplaynext.client.DynamicTextureHolder;
 import com.hybrizat.crndisplaynext.client.TextureHolderSweeper;
 import com.hybrizat.crndisplaynext.client.ImageReassembler;
 import com.hybrizat.crndisplaynext.display.settings.GraphicsDisplaySettings;
-import com.hybrizat.crndisplaynext.network.FetchImagePayload;
 import com.hybrizat.crndisplaynext.util.ImageUrlPolicy;
 import de.mrjulsen.crn.block.blockentity.AdvancedDisplayBlockEntity;
 import de.mrjulsen.crn.block.blockentity.AdvancedDisplayBlockEntity.EUpdateReason;
@@ -41,23 +40,17 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
     // textures, and match network replies by request, independent of position.
     private record Key(String url, int width, int height, GraphicsDisplaySettings.ImageFit fit) {}
     private static final Map<Key, Entry> holders = new HashMap<>();
-    private static final Map<Long, Entry> pending = new HashMap<>();
     private static final int STALE_AFTER_TICKS = 200;
-    private static final long FETCH_TIMEOUT_MS = 5000L;
 
     private static final class Entry {
         final Key key;
         DynamicTextureHolder holder;
         int lastActive;
-        long requestedAt;
-        BlockPos request;
+        ImageReassembler.Subscription request;
 
         Entry(Key key) {
             this.key = key;
-            request = ImageReassembler.nextRequest();
-            pending.put(request.asLong(), this);
-            requestedAt = System.currentTimeMillis();
-            FetchImagePayload.request(request, key.url);
+            request = ImageReassembler.CLIENT.request(key.url, this::receive);
         }
 
         void receive(byte[] data) {
@@ -74,8 +67,7 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
 
         void cancelRequest() {
             if (request == null) return;
-            pending.remove(request.asLong());
-            ImageReassembler.drop(request.asLong());
+            request.cancel();
             request = null;
         }
     }
@@ -115,9 +107,9 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
         }
         if (entry != null) {
             entry.lastActive = TextureHolderSweeper.clientTicks;
-            if (entry.request != null && System.currentTimeMillis() - entry.requestedAt > FETCH_TIMEOUT_MS) {
+            if (entry.request != null && entry.request.failedOrTimedOut()) {
                 entry.cancelRequest();
-                CRNDisplayNextMod.LOGGER.warn("[Gfx] Image request timed out at {}", be.getBlockPos());
+                CRNDisplayNextMod.LOGGER.warn("[Gfx] Image request failed or timed out at {}", be.getBlockPos());
             }
         }
         if (entry == null || entry.holder == null || !entry.holder.isReady()) {
@@ -131,12 +123,6 @@ public class BERJREGraphics implements AbstractAdvancedDisplayRenderer<GraphicsD
     @Override public void update(Level level, BlockPos pos, BlockState state,
                                 AdvancedDisplayBlockEntity be, AdvancedDisplayRenderInstance parent, EUpdateReason reason) {
         // Geometry is read straight from the block entity in render(); nothing to cache.
-    }
-
-    public static void onImageData(BlockPos request, byte[] data) {
-        Entry entry = pending.remove(request.asLong());
-        if (entry == null) return;
-        entry.receive(data);
     }
 
     public static void cleanup(boolean worldChanged) {

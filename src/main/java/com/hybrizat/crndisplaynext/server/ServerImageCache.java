@@ -2,6 +2,8 @@ package com.hybrizat.crndisplaynext.server;
 
 import com.hybrizat.crndisplaynext.CRNDisplayNextMod;
 import com.hybrizat.crndisplaynext.util.ImageUrlPolicy;
+import com.hybrizat.crndisplaynext.network.CacheListPayload;
+import com.hybrizat.crndisplaynext.network.ImageDataPayload;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -26,16 +28,13 @@ import java.util.concurrent.Executors;
  * thread, stores them to disk, and provides a listing for client browsing.
  *
  * <p>Thread model: HTTP I/O and image decoding run on the "crn-image-download"
- * thread, so the server main thread is never blocked. Callers that must send
- * packets with the result should hop back via {@code server.execute(...)}
- * (see FetchImagePayload).</p>
+ * thread. A separate worker reads and splits cached files. The server tick
+ * drains completed transfers without blocking on either worker.</p>
  */
 public class ServerImageCache {
 
     /** Max image bytes transferred to a client (16 MiB). */
-    public static final int MAX_IMAGE_BYTES = 16 * 1024 * 1024;
-    /** Chunk size for network transfer (64 KiB per packet). */
-    public static final int CHUNK_SIZE = 64 * 1024;
+    public static final int MAX_IMAGE_BYTES = ImageDataPayload.CHUNK_SIZE * ImageDataPayload.MAX_CHUNKS;
     private static final int MAX_DIM = 4096;
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -51,9 +50,15 @@ public class ServerImageCache {
             return t;
         });
 
+    // Cached displays should not wait behind an unrelated slow HTTP response.
+    private static final ExecutorService READ_EXEC =
+        Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("crn-image-read").factory());
+
     public record CacheEntry(String id, String url, int width, int height, long timestamp) {}
 
     private final Path cacheDir;
+    private volatile CompletableFuture<List<String>> listing;
+    private long listedAt;
 
     /** Deduplicates concurrent downloads of the same URL (single-threaded executor
      *  would otherwise re-download the same image once per requesting player). */
@@ -77,8 +82,7 @@ public class ServerImageCache {
         }
     }
 
-    /** The single-threaded download executor (also usable for disk reads). */
-    public static java.util.concurrent.ExecutorService downloadExecutor() { return DOWNLOAD_EXEC; }
+    static ExecutorService readExecutor() { return READ_EXEC; }
 
     /** Hash URL to a cache ID */
     public static String hash(String url) {
@@ -101,18 +105,11 @@ public class ServerImageCache {
     }
 
     /** Download image from URL and cache to disk (async). Returns cache entry or null. */
-    public CompletableFuture<CacheEntry> downloadAndCache(String url) {
+    public synchronized CompletableFuture<CacheEntry> downloadAndCache(String url) {
         if (!isDownloadable(url)) return CompletableFuture.completedFuture(null);
         String id = hash(url);
         Path imgFile = cacheDir.resolve(id + ".png");
         Path metaFile = cacheDir.resolve(id + ".meta");
-
-        // Already cached?
-        if (Files.exists(imgFile) && Files.exists(metaFile)) {
-            try {
-                return CompletableFuture.completedFuture(readMeta(metaFile));
-            } catch (Exception e) {}
-        }
 
         // Reuse a download that is already running for this URL instead of
         // starting a second one (players hammering "Load" / many displays).
@@ -128,27 +125,35 @@ public class ServerImageCache {
     private CompletableFuture<CacheEntry> supplyDownload(String url, Path imgFile, Path metaFile, String id) {
         return CompletableFuture.supplyAsync(() -> {
             try {
+                if (Files.exists(imgFile) && Files.exists(metaFile)) {
+                    try { return readMeta(metaFile); }
+                    catch (IOException | NumberFormatException ignored) { /* rebuild metadata */ }
+                }
                 var req = HttpRequest.newBuilder().uri(URI.create(url))
                     .timeout(Duration.ofSeconds(15)).GET().build();
                 var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
-                if (resp.statusCode() != 200) {
-                    CRNDisplayNextMod.LOGGER.warn("[Cache] HTTP {} for {}", resp.statusCode(), url);
-                    return null;
+                BufferedImage img;
+                try (var body = resp.body()) {
+                    if (resp.statusCode() != 200) {
+                        CRNDisplayNextMod.LOGGER.warn("[Cache] HTTP {} for {}", resp.statusCode(), url);
+                        return null;
+                    }
+                    img = ImageIO.read(body);
                 }
-                BufferedImage img = ImageIO.read(resp.body());
                 if (img == null || img.getWidth() > MAX_DIM || img.getHeight() > MAX_DIM) {
                     CRNDisplayNextMod.LOGGER.warn("[Cache] undecodable or oversized image ({}x{}): {}",
                         img == null ? 0 : img.getWidth(), img == null ? 0 : img.getHeight(), url);
                     return null;
                 }
 
-                // Save image
-                ImageIO.write(img, "PNG", imgFile.toFile());
-                if (Files.size(imgFile) > MAX_IMAGE_BYTES) {
-                    CRNDisplayNextMod.LOGGER.warn("[Cache] image exceeds {} bytes, rejecting: {}",
-                        MAX_IMAGE_BYTES, url);
-                    Files.deleteIfExists(imgFile);
-                    return null;
+                // Readers run independently. Publish only a complete, size-checked PNG.
+                Path temp = Files.createTempFile(cacheDir, id, ".tmp");
+                try {
+                    if (!ImageIO.write(img, "PNG", temp.toFile()) || Files.size(temp) > MAX_IMAGE_BYTES)
+                        return null;
+                    Files.move(temp, imgFile, StandardCopyOption.REPLACE_EXISTING);
+                } finally {
+                    Files.deleteIfExists(temp);
                 }
                 CRNDisplayNextMod.LOGGER.info("[Cache] Saved: {} ({}x{})", id, img.getWidth(), img.getHeight());
 
@@ -166,6 +171,7 @@ public class ServerImageCache {
                 CacheEntry entry = new CacheEntry(id, url, img.getWidth(), img.getHeight(),
                     System.currentTimeMillis());
                 writeMeta(metaFile, entry);
+                listing = null;
                 return entry;
             } catch (Exception e) { CRNDisplayNextMod.LOGGER.error("[Cache] Download failed for {}: {}", url, e.toString()); return null; }
         }, DOWNLOAD_EXEC);
@@ -176,28 +182,50 @@ public class ServerImageCache {
         if (!ImageUrlPolicy.isPlausibleImageUrl(url)) return CompletableFuture.completedFuture(null);
         String id = hash(url);
         Path imgFile = cacheDir.resolve(id + ".png");
-        if (Files.exists(imgFile)) {
-            // Disk read off the main thread as well.
-            return CompletableFuture.supplyAsync(() -> {
-                try { return Files.readAllBytes(imgFile); }
+        return CompletableFuture.supplyAsync(() -> {
+            if (!Files.exists(imgFile)) return null;
+            try { return getImageBytes(id); }
+            catch (IOException e) { return null; }
+        }, READ_EXEC).thenCompose(bytes -> {
+            if (bytes != null) return CompletableFuture.completedFuture(bytes);
+            return downloadAndCache(url).thenApplyAsync(entry -> {
+                if (entry == null) return null;
+                try { return getImageBytes(entry.id()); }
                 catch (IOException e) { return null; }
-            }, DOWNLOAD_EXEC);
-        }
-        return downloadAndCache(url).thenCompose(entry -> {
-            if (entry == null) return CompletableFuture.completedFuture(null);
-            try { return CompletableFuture.completedFuture(getImageBytes(entry.id())); }
-            catch (Exception e) { return CompletableFuture.completedFuture(null); }
+            }, READ_EXEC);
         });
     }
 
     /** Get image bytes from cache */
     public byte[] getImageBytes(String id) throws IOException {
-        return Files.readAllBytes(cacheDir.resolve(id + ".png"));
+        Path file = cacheDir.resolve(id + ".png");
+        if (Files.size(file) > MAX_IMAGE_BYTES) throw new IOException("Oversized cached image");
+        return Files.readAllBytes(file);
     }
 
     /** Get thumbnail bytes */
     public byte[] getThumbBytes(String id) throws IOException {
         return Files.readAllBytes(cacheDir.resolve(id + "_thumb.png"));
+    }
+
+    /** Share the scan and Base64 encoding across players opening the picker together. */
+    public synchronized CompletableFuture<List<String>> listing() {
+        long now = System.nanoTime();
+        var current = listing;
+        if (current != null && !current.isCompletedExceptionally()
+                && (!current.isDone() || now - listedAt < 2_000_000_000L)) return current;
+        listedAt = now;
+        return listing = CompletableFuture.supplyAsync(() -> {
+            List<String> rows = new ArrayList<>();
+            for (var e : listEntries(CacheListPayload.VISIBLE_ENTRIES)) {
+                String thumb = "";
+                try { thumb = Base64.getEncoder().encodeToString(getThumbBytes(e.id())); }
+                catch (IOException ignored) {}
+                String row = e.id() + "\t" + e.url() + "\t" + e.width() + "\t" + e.height() + "\t" + thumb;
+                if (row.length() <= 32767) rows.add(row);
+            }
+            return List.copyOf(rows);
+        }, READ_EXEC);
     }
 
     /** List all cached entries */

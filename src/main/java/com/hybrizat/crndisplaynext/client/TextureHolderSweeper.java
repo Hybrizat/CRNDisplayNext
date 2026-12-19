@@ -41,8 +41,8 @@ public final class TextureHolderSweeper {
     private static void reset() {
         ThroughTerminusCache.clear();
         BERJREPassengerVIS.clear();
+        ImageReassembler.CLIENT.clear();
         BERJREGraphics.cleanup(true);
-        ImageReassembler.clear();
         LedSurface.cleanup(true, clientTicks);
     }
 

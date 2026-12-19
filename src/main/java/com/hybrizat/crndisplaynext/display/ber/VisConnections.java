@@ -1,24 +1,24 @@
 package com.hybrizat.crndisplaynext.display.ber;
 
 import com.hybrizat.crndisplaynext.client.TextureHolderSweeper;
-import de.mrjulsen.crn.api.core.StopVisitState;
+import com.hybrizat.crndisplaynext.network.VisConnectionsPayload;
 import de.mrjulsen.crn.api.core.ref.LineRef;
-import de.mrjulsen.crn.api.core.snapshot.BoardEntry;
 import de.mrjulsen.crn.block.blockentity.AdvancedDisplayBlockEntity;
 import de.mrjulsen.crn.network.packets.GetNextConnectionsDisplayDataPacketData;
 import de.mrjulsen.crn.registry.ModNetworkManager;
 import de.mrjulsen.crn.registry.data.NextConnectionsRequestData;
 import de.mrjulsen.mcdragonlib.network.NetworkDirection;
 import net.minecraft.client.Minecraft;
+import net.neoforged.neoforge.network.PacketDistributor;
 
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /** One CRN lookup and one rotation clock per visit, shared by all visible carriages. */
-final class VisConnections {
+public final class VisConnections {
+    private static int nextToken;
     private static final int PAGE_TICKS = 80;
     private static final int PAGE_SIZE = 6;
     private static final int TIMEOUT = 120;
@@ -27,7 +27,7 @@ final class VisConnections {
     record Page(List<LineRef> lines, int number, int count) {}
 
     private List<LineRef> lines = List.of();
-    private int lastSeen, started, requested, generation;
+    private int lastSeen, started, requested, generation, token;
     private boolean pending;
 
     static Page sample(AdvancedDisplayBlockEntity be, boolean waiting, boolean nearStop, int now) {
@@ -50,7 +50,9 @@ final class VisConnections {
         data.lastSeen = now;
         // Retry early once while CRN initialises the timetable.
         boolean retry = data.generation == 1 && data.lines.isEmpty();
-        int interval = data.pending ? TIMEOUT : retry ? 40 : 100;
+        // Refresh a populated page once per map/transfer cycle. Keep the early empty-board retry.
+        int interval = data.lines.isEmpty() ? (retry ? 40 : 100) : PAGE_TICKS * 2;
+        if (data.pending) interval = TIMEOUT;
         if (data.generation == 0 || now - data.requested >= interval) data.request(key, now);
         return select(data.lines, now - data.started);
     }
@@ -68,28 +70,42 @@ final class VisConnections {
         if (pending) lines = List.of(); // Previous request timed out.
         pending = true;
         requested = now;
-        int token = ++generation;
+        generation++;
+        int id = token = ++nextToken;
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection != null && key.station.length() <= VisConnectionsPayload.MAX_NAME
+                && connection.hasChannel(VisConnectionsPayload.Request.TYPE)
+                && connection.hasChannel(VisConnectionsPayload.TYPE)) {
+            PacketDistributor.sendToServer(new VisConnectionsPayload.Request(id, key.train, key.station));
+            return;
+        }
+        requestLegacy(key, id);
+    }
+
+    private static void requestLegacy(Visit key, int id) {
         var request = new NextConnectionsRequestData(key.station, key.train, false);
         ModNetworkManager.GET_NEXT_CONNECTIONS_DISPLAY_DATA.send(NetworkDirection.toServer(),
             new GetNextConnectionsDisplayDataPacketData.Request(request),
-            reply -> Minecraft.getInstance().execute(() -> accept(key, token, reply.getData())),
-            () -> Minecraft.getInstance().execute(() -> accept(key, token, List.of())));
+            reply -> Minecraft.getInstance().execute(() ->
+                accept(new VisConnectionsPayload(id, VisConnectionsPayload.selectLines(key.train, reply.getData())))),
+            () -> Minecraft.getInstance().execute(() -> accept(new VisConnectionsPayload(id, List.of()))));
     }
 
-    private void accept(Visit key, int token, List<BoardEntry> board) {
-        if (generation != token || CACHE.get(key) != this) return;
-        pending = false;
-        Map<UUID, LineRef> unique = new HashMap<>();
-        for (var call : board) {
-            if (call.isCancelled() || call.terminus() || call.visitState() == StopVisitState.PASSED
-                    || call.trainId().equals(key.train) || !call.hasLine()) continue;
-            var line = call.line();
-            if (line.isKnown() && line.hasName() && !line.id().equals(key.line))
-                unique.putIfAbsent(line.id(), line);
+    public static void accept(VisConnectionsPayload response) {
+        // Tokens never reset on world change. A late reply cannot populate a new visit.
+        for (var entry : CACHE.entrySet()) {
+            var data = entry.getValue();
+            if (!data.pending || data.token != response.token()) continue;
+            if (response.useLegacy()) {
+                requestLegacy(entry.getKey(), data.token);
+                return;
+            }
+            data.pending = false;
+            if (data.lines.isEmpty()) data.started = TextureHolderSweeper.clientTicks;
+            UUID ownLine = entry.getKey().line;
+            data.lines = response.lines().stream().filter(line -> !line.id().equals(ownLine)).toList();
+            return;
         }
-        if (lines.isEmpty()) started = TextureHolderSweeper.clientTicks;
-        lines = unique.values().stream().sorted(Comparator.comparing(LineRef::name)
-            .thenComparing(LineRef::id)).toList();
     }
 
     static void cleanup(int now) {

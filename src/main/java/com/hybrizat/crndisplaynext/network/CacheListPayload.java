@@ -13,9 +13,12 @@ import java.util.List;
 
 /**
  * Server→Client: list of cached image info strings.
- * Each entry: "id\turl\twidth\theight"
+ * Each entry: "id\turl\twidth\theight\tthumbnail"
  */
 public record CacheListPayload(List<String> entries) implements CustomPacketPayload {
+
+    /** The picker has a single four-by-four grid. */
+    public static final int VISIBLE_ENTRIES = 16;
 
     public static final Type<CacheListPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(CRNDisplayNextMod.MOD_ID, "cache_list"));

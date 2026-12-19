@@ -4,8 +4,8 @@ import com.hybrizat.crndisplaynext.CRNDisplayNextMod;
 import com.hybrizat.crndisplaynext.client.DynamicTextureHolder;
 import com.hybrizat.crndisplaynext.client.ImageReassembler;
 import com.hybrizat.crndisplaynext.display.settings.GraphicsDisplaySettings;
-import com.hybrizat.crndisplaynext.network.FetchImagePayload;
 import com.hybrizat.crndisplaynext.network.RequestCachePayload;
+import com.hybrizat.crndisplaynext.network.CacheListPayload;
 import com.hybrizat.crndisplaynext.util.ImageUrlPolicy;
 import com.mojang.blaze3d.platform.NativeImage;
 import de.mrjulsen.mcdragonlib.client.gui.events.DLGuiStandardEvents;
@@ -73,7 +73,7 @@ public class GraphicsImageWindow extends DLWindow {
     private static final int CANVAS_H = STATUS_Y - 6 - CANVAS_Y;
 
     private static final int COLS = 4;
-    private static final int MAX_THUMBS = 16;
+    private static final int MAX_THUMBS = CacheListPayload.VISIBLE_ENTRIES;
 
     private static final DLColor WINDOW_BG = DLColor.fromInt(0xF01A1A20);
     private static final DLColor CANVAS_BG = DLColor.fromInt(0xFF121216);
@@ -82,19 +82,8 @@ public class GraphicsImageWindow extends DLWindow {
     private static final DLColor TEXT_STATUS = DLColor.fromInt(0xFFCCCCCC);
     private static final DLColor THUMB_BG = DLColor.fromInt(0xFF0C0C10);
 
-    private static final long PREVIEW_TIMEOUT_MS = 10_000L;
-
     /** The open picker, if any, so payload handlers can route data into it. */
     private static GraphicsImageWindow openInstance;
-
-    /** Called by the {@code ImageDataPayload} handler once a full image arrived. */
-    public static void onImageData(BlockPos pos, byte[] data) {
-        GraphicsImageWindow win = openInstance;
-        if (win != null && pos.equals(win.previewRequest)) {
-            win.previewRequest = null;
-            win.showPreview(data);
-        }
-    }
 
     /** Called by the {@code CacheListPayload} handler with the server cache listing. */
     public static void onCacheData(List<String> rawEntries) {
@@ -145,9 +134,9 @@ public class GraphicsImageWindow extends DLWindow {
 
     private String urlDraft;
     private boolean tabCache;
+    private long lastListingRequest;
     private Component status;
-    private BlockPos previewRequest;
-    private long previewRequestedAt;
+    private ImageReassembler.Subscription previewRequest;
 
     /** Preview texture; created lazily so an unused picker allocates nothing. */
     private DynamicTextureHolder preview;
@@ -225,7 +214,11 @@ public class GraphicsImageWindow extends DLWindow {
         cacheTab.addEventListener(DLGuiStandardEvents.ClickEvent.class, (s, e) -> {
             tabCache = true;
             refreshTabs();
-            RequestCachePayload.request();
+            long now = System.nanoTime();
+            if (lastListingRequest == 0 || now - lastListingRequest >= 2_000_000_000L) {
+                lastListingRequest = now;
+                RequestCachePayload.request();
+            }
             return false;
         });
 
@@ -263,7 +256,6 @@ public class GraphicsImageWindow extends DLWindow {
             return false;
         });
 
-        RequestCachePayload.request();
         refreshTabs();
     }
 
@@ -283,7 +275,7 @@ public class GraphicsImageWindow extends DLWindow {
 
     private void cancelPreview() {
         if (preview != null) preview.cancelLoad();
-        if (previewRequest != null) ImageReassembler.drop(previewRequest.asLong());
+        if (previewRequest != null) previewRequest.cancel();
         previewRequest = null;
     }
 
@@ -303,12 +295,10 @@ public class GraphicsImageWindow extends DLWindow {
             status = TextUtils.text("URL set - no live preview for this window");
             return;
         }
-        previewRequestedAt = System.currentTimeMillis();
         previewPending = true;
         status = TextUtils.text("Requesting from server...");
         cancelPreview();
-        previewRequest = ImageReassembler.nextRequest();
-        FetchImagePayload.request(previewRequest, u);
+        previewRequest = ImageReassembler.CLIENT.request(u, this::showPreview);
     }
 
     /**
@@ -331,7 +321,8 @@ public class GraphicsImageWindow extends DLWindow {
     }
 
     private void showPreview(byte[] data) {
-        previewRequestedAt = 0;
+        lastListingRequest = 0;
+        previewRequest = null;
         status = TextUtils.text("Decoding...");
         if (preview == null) {
             preview = new DynamicTextureHolder(CANVAS_W, CANVAS_H);
@@ -356,6 +347,7 @@ public class GraphicsImageWindow extends DLWindow {
     private void setCacheData(List<String> raw) {
         releaseThumbs();
         for (String s : raw) {
+            if (cachedEntries.size() >= MAX_THUMBS) break;
             String[] p = s.split("\t", -1);
             if (p.length < 5) {
                 continue;
@@ -498,10 +490,8 @@ public class GraphicsImageWindow extends DLWindow {
 
     @Override
     public void tick() {
-        if (previewRequestedAt > 0 && previewPending
-                && System.currentTimeMillis() - previewRequestedAt > PREVIEW_TIMEOUT_MS) {
+        if (previewRequest != null && previewRequest.failedOrTimedOut()) {
             cancelPreview();
-            previewRequestedAt = 0;
             previewPending = false;
             status = TextUtils.text("Server did not deliver the image - check the URL and the log");
         }
