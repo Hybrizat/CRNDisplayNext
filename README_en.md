@@ -2,163 +2,163 @@
 
 English | [中文](README.md)
 
-Create: Railways Navigator Display Native Extended is an add-on mod for [Create: Railways Navigator](https://github.com/MisterJulsen/Create-Train-Navigator), providing JR East-style platform departure boards, train destination indicators and in-car VIS displays.
+This add-on for [Create: Railways Navigator](https://github.com/MisterJulsen/Create-Train-Navigator) (CRN) adds six styles to the Advanced Display Board. Build JR East-style departure boards, fit trains with front and side destination signs, show passengers the route and connecting lines on an in-car VIS, or display a custom image.
 
----
+## Installation and compatibility
 
-## Display Types
+This branch builds **0.3.0-beta**. The following versions were used for development and multiplayer testing.
 
-| Display | Registry name | Placement | Content |
+| Component | Tested version |
+| --- | --- |
+| Minecraft / Java | 1.21.1 / 21 |
+| NeoForge | 21.1.219 |
+| Create | 6.0.10 |
+| Create: Railways Navigator | 0.10.1-beta |
+| DragonLib | 3.0.28-beta |
+
+1. Install NeoForge, Create, CRN, DragonLib and their dependencies.
+2. Put the regular mod JAR in your game's `mods` folder. The `-sources.jar` contains only source code.
+3. **For multiplayer, install the mod on both the client and the server.** We recommend matching versions. The server resolves departure board destinations, looks up connections and downloads images.
+
+This branch requires CRN 0.10.0-C6 or later. We recommend 0.10.1-beta as listed above. If you still use CRN 0.9.x, stay on version 0.2.2 of this add-on.
+
+## Choosing a display
+
+Open the settings on a CRN Advanced Display Board. Choose a display type, then a style. The names below match the English menus in CRN 0.10.1.
+
+| CRN display type | Style | Registry name | What it shows |
 | --- | --- | --- | --- |
-| JRE Concourse Display | `jre_station` | Station | Departure board with a 番線 (platform) column |
-| JRE Platform Display | `jre_platform` | Platform | Departure board without the platform column, optional direction arrows |
-| JRE Front Destination | `jre_front` | Train front | Train category block + destination / line name |
-| JRE Side Destination | `jre_side` | Train side | Next stop / destination / line name, three layouts |
-| JRE Passenger VIS | `jre_vis` | Inside the train | Route map (header + station ribbon) |
-| Custom Image Display | `jre_graphics` | Anywhere | Shows an image from the internet |
+| Platform Display | JRE Station | `jre_station` | Concourse departures with a platform number (番線) column |
+| Platform Display | JRE Platform | `jre_platform` | Departures without the platform column, with optional direction arrows |
+| Train Destination | JRE Front | `jre_front` | Service type, destination, line name or loop direction |
+| Train Destination | JRE Side | `jre_side` | Destination sign with an optional next stop or a full-width line name |
+| Passenger Information | JRE VIS | `jre_vis` | Current or next stop, route map, arrival estimates, door side and connections |
+| Static Text | Custom Image Display | `jre_graphics` | An image from a URL or the server cache |
 
----
+## Platform and concourse boards
 
-## Features
+Both use a three-colour LED dot matrix. The default colours are amber for destinations, green for scheduled times and red for delays.
 
-### Through Services (直通区段)
+- **Train text and columns.** Show the train name, service type or line name, with an optional service or line colour background. You can change the time format and allow multiple departures for the same train. Set an adjustable column width to `-1` for automatic sizing or `0` to hide it.
+- **Narrow boards.** Each departure can wrap onto two or three rows, reducing the number of departures shown at once. Very narrow concourse boards may show only the platform number. Optional via stations scroll in a separate area on wide boards or within the destination column on narrow boards.
+- **Direction arrows.** On JRE Platform, the left and right filters match each departure's platform number or station name. Use `*` as a wildcard. Leave a filter blank to hide the arrow on that side.
+- **Delays.** The time field alternates between the scheduled time and “遅れN分” every four seconds. Boards taller than one block also scroll delay information from CRN along the bottom. The bottom row returns to departures when there are no delays.
+- **End of service.** The message follows the display language, including “Service has ended for today” in English and “本日は終了しました” in Japanese.
 
-- The destination is resolved across sections, to the **end of the whole through group** rather than stopping at the handover station
-- Platform and concourse boards are correct too: CRN only attaches the journey snapshot to displays mounted on a train, so the client asks the server for each train's through destination, caches it per (train, running session), and keeps showing the previous value while it refreshes
-- Colours follow the section the train is working, and the VIS ribbon is colour-banded per section
+### Through services and loop directions
 
-### Destinations
+Each departure uses **the section that contains that particular stop**. If a train runs from A through B to C and changes sections at B, the board at A shows C. If the terminus is on CRN's station blacklist, the board works back to the nearest visible stop. Train signs and the VIS also resolve the destination across linked sections. The VIS route ribbon shows each section in its own colour.
 
-- Resolved from the **section the individual call belongs to**. Every row of a departure board is one call, so a row cannot be labelled from wherever the train happens to be at that moment
-- Honours CRN's **station blacklist**: when the terminus is blacklisted, it walks back to the nearest station that may be named
-- Cyclic and turn-back timetables no longer mistake the first stop for the terminus
+On a loop, enable **Major Station Destination** to show the direction of a major stop in the forward half of the loop. The board favours stations whose CRN tags contain more members. When the tags do not distinguish the stops, it favours an eligible stop near the halfway point.
 
-### Departure Boards
+## Front and side signs
 
-- Platform and concourse boards use a three-colour LED dot matrix, with amber destinations by default, green scheduled times and red delay notices
-- Train text can be the train name, the train category or the line name
-- Category / line colour background (optional)
-- Supports time formats, repeated departures for the same train and per-column widths. Set a width to `-1` to allocate it from the board size or `0` to hide that column
-- Narrow panels use two or three lines per departure and show fewer departures at once. Narrow concourse panels display the platform number on its own
-- Optional via stations scroll in their own area on wide boards or within the destination column on narrower boards
-- The platform display can show ← / → direction arrows: each row is matched against the left/right filter by the platform (or station name) it calls at, with `*` wildcards; leave a filter empty and that side draws nothing
-- When a train is late the time cell alternates between the timetable time and “遅れN分” every 4 seconds; on boards more than one block tall a scrolling caption along the bottom names the delay and its cause. The data comes straight from CRN's `BoardEntry`, with no server request. The caption only takes a row while something is late
-- Regular services show the destination name. With "Major Station Destination" enabled on a loop, the board displays the direction of a major stop in the forward half of the loop. It ranks stops by station-tag size and uses the midpoint when no tags are available
+Choose **Sign preset** in the JRE Front or JRE Side settings. Switching back to **Custom** restores your previous field choices.
 
-### Destination Indicators
+| Preset | Left field | Main field | Next stop on JRE Side |
+| --- | --- | --- | --- |
+| Custom | Your choice | Your choice | Your choice |
+| E233 Chuo | Auto | Destination | At stops |
+| E233 Commuter | Auto | Destination ⇄ Line | At stops |
+| E235 Loop | Hidden | Direction ⇄ Line | Off |
 
-- **Front** uses an E233-style full-colour LED matrix; **Side** uses a dot-matrix layout
-- Both share one set of settings:
-  - **Preset**: Custom / E233 Chuo / E233 Commuter / E235 Loop; picking a preset overrides the per-column values, and switching back to Custom restores the last custom values
-  - **Left**: Auto (category first, line name when none) / Category / Line name / Train name / Hidden
-  - **Main**: Destination / Line name / Destination ⇄ Line name / Loop direction / Direction ⇄ Line name; Front also has a full-width “Line name only” mode
-  - **Next stop** (Side only): Off / Always / Stopped only / Moving only
-  - **Alternate interval**: 2–10 seconds
-- Text that does not fit shrinks down to 50% of its normal size, then scrolls horizontally
-- “Loop direction” names tagged stations in the forward half of the loop (or the farthest stop when none is tagged), separated by “・”
+- Under Custom, choose Auto, Service, Line, Train or Hidden for the left field. Auto prefers the service type. The main field can show the destination, line name or loop direction. The destination or direction can alternate with the line name every 2–10 seconds, with a default of 4 seconds.
+- On JRE Side, set **Next stop** to Off, Always, At stops or Moving. Select **Line only** to use the entire sign for the line name.
+- Loop direction selects up to two landmarks from the forward half of the loop, prioritising tagged stations. They appear in travel order, separated by “・”. Other routes show the destination.
+- Normal lettering occupies about 75% of the row height. Wide text shrinks proportionally down to 50% of its normal size before scrolling horizontally. This rule applies only to front and side signs.
 
-### Passenger VIS
+## Passenger VIS
 
-- Upper part: category block, destination, current / next station, time; “show line color” decides whether the upper band is line- or category-coloured (line by default; the category badge always keeps the category colour)
-- On approach and while stopped, the VIS uses CRN's door-side data to show a left/right arrow or “This Side” / “Opposite Side”. Double-sided displays calculate the direction for each viewing face, including after the train reverses. The indicator can be turned off in the display settings
-- Lower part: route ribbon, colour-banded per section; the pointer marks the current station while dwelling, and a green arrow points at the station ahead while running
-- Linear route maps show up to 28 stops per page. The current section opens first and alternates with up to five upcoming stops and other sections every four seconds by default. Set the page interval to `0` to show the current section only
-- Long station names shrink to the vertical space available instead of being clipped
-- A loop timetable (cyclic) switches to the ring layout and draws one turn only: a repeated closing station is deduplicated and the arc already covered stays greyed
-- Stations already passed are greyed out, and nothing is projected into the next cycle
-- Minutes to arrival are drawn inside each upcoming stop's circle and shrink to fit the circle when longer; the same goes for loop and linear displays
-- Multi-block VIS panels on assembled trains detect the full panel size before the first draw. Status messages such as “Do not board” use per-character font fallback
-- With connections enabled, the lower panel alternates between the route map and transfer information every four seconds on approach and while stopped. Each page lists up to six lines. The station name and door indicator remain visible above
-- Group Create stations under the same CRN station tag to show transfers across platforms. The list includes named lines with departures available from CRN, omitting the current line, cancelled services and duplicates. If none qualify, the route map stays on screen
-- The settings for on-board stats and carriage number are present, but the VIS does not display them yet
+The **upper panel** shows the service type, destination, current or next station and clock. **Upper Band Uses Line Color** is on by default. Turn it off to prefer the service colour. The badge keeps the service colour.
 
-### Custom Image Display
+**Door indicators** use CRN's exit direction on approach and while stopped. Depending on the screen's orientation, passengers see a left or right arrow or a “This Side” / “Opposite Side” message. Each face of a double-sided display is calculated separately, including after the train reverses. Turn off **Show exit direction** to hide the indicator.
 
-- Point it at an http(s) URL
-- The server downloads and caches the image; the client never goes to the network itself. "Browse…" lets you preview a URL or pick an image the server has already cached
-- The image can be changed at any time, including while the train is assembled
-- The image keeps its aspect ratio and is centred (bars) by default; the settings button cycles through Crop to Fill and Stretch to Fill. The base colour is baked into the texture so the display draws a single quad and does not flicker against it at distance
+### Route map and arrival estimates
 
----
+- Linear maps show up to 14 stops per row and 28 per page. By default, the current section alternates with up to five upcoming stops and other sections every four seconds. Set **Route Map Page Interval (Seconds)** to `0` to keep the current section on screen. Connections have a separate switch.
+- Cyclic timetables automatically use a ring map. The map shows one circuit, merges a repeated closing stop and greys out the section already travelled.
+- A pointer marks the current stop while the train is stationary. A green arrow points ahead while moving. Both layouts show minutes to arrival inside the stop circles. Long names and numbers shrink to fit.
 
-## Mod Dependencies
+### Setting up transfers across platforms
 
-- Create 6.0.10
-- Create: Railways Navigator beta 0.10.1 (recommended; 0.10.0 still runs, but without the fixes listed below)
-- DragonLib beta 3.0.28
+1. Put the Create stations serving different platforms in **one CRN station tag**. For example, add Central 1 on Line A and Central 2 on Line B to a tag called Central.
+2. Give each line a name in CRN and check that the connecting service has an available departure.
+3. Enable **Show next connections** in the VIS settings. It is on by default. Passengers on Line A can now see Line B as their train approaches or stops at Central 1.
 
-*Only tested with the above mod versions; compatibility with other versions is not guaranteed.*
+The lower panel alternates between the map and connections every four seconds, with up to six lines per page. The station name and door indicator remain visible above. The list excludes the current train and line, cancelled services, calls already passed, terminating services and unnamed lines. Each line appears once. The map stays on screen when there are no eligible connections.
 
----
+## Custom Image Display
 
-## Installation
+Choose **Static Text → Custom Image Display** and enter a direct HTTP or HTTPS image URL. Open **Browse...** to preview a URL or choose from the 16 most recently cached images on the **Cached** tab. You can change the image in the display settings even after the train is assembled.
 
-- Singleplayer: drop the mod into `mods`
-- Dedicated server: **the server needs it as well**. Resolving through-service destinations and downloading custom images both happen server-side; with a client-only install those two features do not work, and everything else displays normally
+- Images are centred at their original aspect ratio by default. You can also choose **Crop to fill** or **Stretch to fill**.
+- Width and height are each limited to 4,096 pixels. The PNG produced by the server must fit within 16 MiB.
+- **Network access and privacy.** Previewing or loading an uncached image makes the server contact the image host. In singleplayer, the integrated server runs on your computer. The server stores images and original URLs in `<world folder>/crndisplaynext/cache/`. Players browsing the cache receive URLs and thumbnails. Use links you can share publicly and avoid URLs containing private tokens or credentials.
+- The cache identifies images by URL. If you replace an image at the same address, use a new URL to display the update immediately.
 
-### Fonts
+You can also aim at a stationary Advanced Display Board and use these shortcuts. For displays on assembled trains, use the display settings.
 
-Only freely redistributable faces ship with the mod:
+| Command | Action |
+| --- | --- |
+| `/gfxgui` | Opens the picker for a board already set to Custom Image Display |
+| `/gfxurl <url>` | Sets the image URL directly and switches the board to Custom Image Display if needed |
 
-| Use | Bundled face | Licence |
-|---|---|---|
-| Japanese body | M+ 2P (medium / bold / light) | M+ FONTS LICENSE |
-| Missing glyphs | Noto Sans CJK (fills what M+ lacks) | SIL OFL 1.1 |
+## Multiplayer and performance
+
+- **Departure boards.** The client caches destinations by train, running session and stop, keeping the last result visible during refreshes. The server shares journey and destination lookups within a tick and rebuilds the loop station index after station tags change.
+- **VIS connections.** Displays on the same client share a lookup for each visit. The server reuses queries for the same train and station within a tick and normally sends only line IDs, names and colours. Populated lists refresh about every eight seconds. The client falls back to CRN's original query if the compact channel is unavailable or the result exceeds its limits.
+- **Images.** Screens and previews on one client share an in-progress request for the same URL. The server reads and splits files asynchronously and can share chunks across players. Each tick, it sends up to 512 KiB of image data per player and 4 MiB in total. Large images arrive over several ticks.
+
+## Fonts
+
+All displays work with the bundled fonts.
+
+| Use | Bundled font | Licence |
+| --- | --- | --- |
+| Japanese text | M+ 2P (Medium, Bold, Light) | M+ FONTS LICENSE |
+| Missing glyphs and station badges | Noto Sans CJK | SIL OFL 1.1 |
 | Service, destination and via text on departure boards | Fusion Pixel 12px Mono (Japanese and Simplified Chinese) | SIL OFL 1.1 |
-| Latin / clock | Liberation Sans (metric-compatible with Helvetica, similar shapes) | SIL OFL 1.1 |
+| Latin text and clock | Liberation Sans | SIL OFL 1.1 |
 
-Departure boards map each bitmap pixel to one LED. Fields that are too small, labels with missing glyphs, and installations with a custom ShinGo Bold use the outline font. The bundled bitmaps come from [Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10). Their license notices ship in `assets/crndisplaynext/fonts/fusion-pixel/`.
+Departure boards map each bitmap pixel to one LED. Small fields, missing glyphs and installations with a custom ShinGo Bold use outline fonts. The bitmaps come from [Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10). See the [fonts directory](src/main/resources/assets/crndisplaynext/fonts/) for font files and licence notices.
 
-Full licence texts are shipped in `assets/crndisplaynext/fonts/` (`LiberationSans-OFL.txt`, `NotoSans-OFL.txt`).
+### Optional fonts
 
-Fonts that need a licence are **not** distributed, but can be dropped into `<game dir>/crndisplaynext/fonts/` (`.otf` / `.ttf`):
+If you have a licence for any of the following fonts, place the `.otf` or `.ttf` files in `<game folder>/crndisplaynext/fonts/` on the client. The mod does not include these fonts.
 
-- `ShinGo`: file name containing `shingo` / `shin-go`; supply both the `Medium` / `Regular` and the `Bold` weight for a consistent look
-- `Helvetica Neue` / `Arial`: file name containing `helvetica` / `arial`, replacing the bundled Liberation Sans
-- `Neue Frutiger World`: file name containing `frutiger`, used for the station badge
+| Font | File name contains | Use |
+| --- | --- | --- |
+| ShinGo | `shingo` or `shin-go` | Preferred for Japanese. Supply Medium or Regular alongside Bold |
+| Helvetica Neue / Arial | `helvetica` or `arial` | Replaces Liberation Sans for Latin text and the clock |
+| Neue Frutiger World | `frutiger` | Replaces Noto Sans for station badges |
 
-Resolution order:
-
-- Japanese body: ShinGo → M+ → Noto Sans → system default
-- Per-glyph gaps: the primary → M+ → Noto Sans → system default (only the missing character is substituted)
-- Latin / clock: user Helvetica / Arial → Liberation Sans
-- Station badge: user Frutiger → Noto Sans
-
----
+Japanese text uses ShinGo → M+ → Noto Sans → system default in order of preference. Only missing characters fall back to another font.
 
 ## Upgrading from 0.2.2
 
-0.3.0 requires **CRN 0.10.0-C6 or newer**. If you are still on CRN 0.9.x, please stay on 0.2.2. 0.10.1 is recommended: it fixes blacklisted stations being ignored and priority destinations not working, while this mod's own blacklist fallback remains in place.
+- Upgrade CRN first. We recommend 0.10.1-beta for its station blacklist and priority destination fixes.
+- The 0.3.0 series reads train and station data through CRN's public snapshot API. The client checks the VIS panel size after Create builds the carriage's render copy, so multi-block panels pick up their full size on first load.
+- **Hide technical stops** has been removed. Use CRN's pass-through and technical stop settings.
+- Destinations follow the section of each stop and any linked through sections, respecting the station blacklist.
+- Helvetica Neue and Neue Frutiger World are no longer bundled. Licensed users can install them as described above.
 
-- Train and station data now come from CRN's public snapshot API. A client-side mixin checks the VIS panel size after Create builds the carriage's render copy
-- "Hide technical stops" has been removed — use CRN's own pass-through / technical stop settings instead
-- The destination is now the end of the current section, and the station blacklist is honoured
-- Helvetica Neue and Neue Frutiger World are no longer bundled (commercial faces); the clock now uses Liberation Sans and the station badge uses Noto Sans, and licensed users can restore the originals by dropping them into `crndisplaynext/fonts/`
+## Known issues and limitations
 
----
+- **Doors opening on both sides in CRN 0.10.1.** At stations configured to open both sides, CRN reports only one side, so the VIS can show only that side.
+- If a train reverses before a station and the two timetable sections use different service types, the wrong type may appear briefly after departure.
+- Very narrow displays may lack room for all columns.
+- The VIS settings include on-board statistics and carriage number options. The current version does not yet display those values.
 
-## Known Issues
+## Future plans
 
-- **CRN 0.10.1 dependency limitation**: When a station is configured to open doors on both sides, CRN reports a single door side, so the VIS displays only one side
-- When performing a turn-back with two timetable segments having different train types, the train type may be incorrectly recognized for a short time after departure
-- Issues may occur when the display width is insufficient
-
----
-
-## Future Plans
-
-- CR, JRW and other style displays
-- Line detail displays
-
----
+- CR, JRW and other display styles
+- Line information displays
 
 ## License
 
-This project is licensed under the GNU General Public License version 3 (GPL-3.0-only). [Full license text](LICENSE)
-
----
+This project uses the GNU General Public License version 3 (GPL-3.0-only). See the [full licence](LICENSE). Bundled fonts retain their respective licences.
 
 ## Disclaimer
 
-- Although the currently implemented display style is named after `JRE`, it actually references the display methods of some private railways. Therefore, it can be considered a `JRE-flavored` display.
+- The JRE styles draw primarily on JR East displays and also take inspiration from other Japanese railway operators.
 - This mod makes extensive use of generative AI assistance. If this causes you any discomfort, we sincerely apologize.
