@@ -68,7 +68,9 @@ Create: Railways Navigator Display Native Extended is an add-on mod for [Create:
 - Stations already passed are greyed out, and nothing is projected into the next cycle
 - Minutes to arrival are drawn inside each upcoming stop's circle and shrink to fit the circle when longer; the same goes for loop and linear displays
 - Multi-block VIS panels on assembled trains detect the full panel size before the first draw. Status messages such as “Do not board” use per-character font fallback
-- Toggles for line colour, do-not-board text, connections, on-board stats and carriage index
+- With connections enabled, the lower panel alternates between the route map and transfer information every four seconds on approach and while stopped. Each page lists up to six lines. The station name and door indicator remain visible above
+- Group Create stations under the same CRN station tag to show transfers across platforms. The list includes named lines with departures available from CRN, omitting the current line, cancelled services and duplicates. If none qualify, the route map stays on screen
+- The settings for on-board stats and carriage number are present, but the VIS does not display them yet
 
 ### Custom Image Display
 

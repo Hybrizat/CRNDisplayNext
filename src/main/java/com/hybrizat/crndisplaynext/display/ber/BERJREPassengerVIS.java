@@ -83,6 +83,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
         boolean circular;
         TrainView view;
         VisRoutePages.Page routePage;
+        VisConnections.Page transfers;
         VisDoorIndicator.Prediction doorPrediction;
         boolean showDoors;
     }
@@ -115,8 +116,10 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             boolean inService = view != null && !view.isIrregular(settings.showDoNotBoardText());
             entry.doorPrediction = inService && view.hasRoute()
                 ? VisDoorIndicator.sample(be, view.waiting(), entry.doorPrediction) : null;
-            entry.showDoors = entry.doorPrediction != null && settings.showExit()
-                && (view.waiting() || isApproaching(view));
+            boolean nearStop = inService && view.hasRoute() && (view.waiting() || isApproaching(view));
+            entry.showDoors = entry.doorPrediction != null && settings.showExit() && nearStop;
+            VisConnections.Page transfers = inService && view.hasRoute() && settings.showConnections() && !view.cancelled()
+                ? VisConnections.sample(be, view.waiting(), nearStop, now) : null;
             boolean circular = view != null && view.route().size() >= 2 && (settings.circularMode() || view.cyclic());
             VisRoutePages.Page page = null;
             if (circular || !inService) {
@@ -125,8 +128,9 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
                 page = entry.pager.update(view.route(), view.waiting(), settings.getPageIntervalSecs(), now);
             }
             if (invalidated || !Objects.equals(entry.view, view) || !Objects.equals(entry.routePage, page)
-                || entry.circular != circular || now - entry.lastPaint >= 20) {
-                repaint(entry.holder, view, settings, level, circular, page);
+                || !Objects.equals(entry.transfers, transfers) || entry.circular != circular || now - entry.lastPaint >= 20) {
+                repaint(entry.holder, view, settings, level, circular, page, transfers);
+                entry.transfers = transfers;
                 entry.view = view;
                 entry.circular = circular;
                 entry.routePage = page;
@@ -166,13 +170,13 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     }
 
     private void repaint(DynamicTextureHolder holder, TrainView view, JREVISSettings cfg, Level lv,
-                         boolean circular, VisRoutePages.Page page) {
+                         boolean circular, VisRoutePages.Page page, VisConnections.Page transfers) {
         BufferedImage img = new BufferedImage(SW, SH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g2 = img.createGraphics();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         try {
-            draw(g2, view, cfg, lv, circular, page);
+            draw(g2, view, cfg, lv, circular, page, transfers);
         } catch (RuntimeException e) {
             CRNDisplayNextMod.LOGGER.error("[VIS] Failed to paint display", e);
             return;
@@ -188,7 +192,8 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
     //  Master draw — delegates upper to UpperLCDRenderer, keeps lower inline
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private void draw(Graphics2D g, TrainView d, JREVISSettings cfg, Level lv, boolean circular, VisRoutePages.Page page) {
+    private void draw(Graphics2D g, TrainView d, JREVISSettings cfg, Level lv, boolean circular,
+                      VisRoutePages.Page page, VisConnections.Page transfers) {
         g.setColor(DARK_BG); g.fillRect(0, 0, SW, SH);
         g.setColor(WHITE_BG); g.fillRect(0, UH, SW, SH - UH);
         if (d == null || d.isIrregular(cfg.showDoNotBoardText())) {
@@ -233,9 +238,46 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
 
         g.setClip(0, UH, SW, SH - UH);
         long now = ModUtils.getTransformedWorldTime();
-        if (circular) lowerCirc(g, stops, ribbon, d.waiting(), now);
+        if (transfers != null) drawConnections(g, transfers);
+        else if (circular) lowerCirc(g, stops, ribbon, d.waiting(), now);
         else lowerPage(g, stops, page, ribbon, d.waiting(), now);
         g.setClip(null);
+    }
+
+    private static void drawConnections(Graphics2D g, VisConnections.Page page) {
+        String heading = CustomLanguage.translate("gui.crndisplaynext.jre.vis.transfers").getString();
+        var title = FontLoader.layout(font(31), heading, g.getFontRenderContext());
+        g.setColor(DARK_BG);
+        title.draw(g, (SW - title.getAdvance()) / 2, UH + 43);
+        if (page.count() > 1) {
+            var counter = FontLoader.layout(font(20), page.number() + " / " + page.count(), g.getFontRenderContext());
+            counter.draw(g, SW - 30 - counter.getAdvance(), UH + 41);
+        }
+        g.setColor(new Color(165, 165, 165));
+        g.fillRect(26, UH + 58, SW - 52, 2);
+
+        int count = page.lines().size();
+        int columns = count <= 3 ? 1 : 2;
+        int rows = Math.ceilDiv(count, columns);
+        int width = (SW - 48) / columns;
+        int height = (SH - UH - 80) / rows;
+        int size = count == 1 ? 54 : count == 2 ? 43 : columns == 1 ? 36 : 30;
+        for (int i = 0; i < count; i++) {
+            var line = page.lines().get(i);
+            int cy = UH + 70 + height * (i / columns) + height / 2;
+            var label = FontLoader.layout(font(size), displayText(line.name()), g.getFontRenderContext());
+            var ink = label.getBounds();
+            double scale = Math.min(1, (width - 36 - size) / Math.max(1, ink.getWidth()));
+            int x = 24 + i % columns * width + 12;
+            if (count == 1) x = (int) ((SW - size - 16 - ink.getWidth() * scale) / 2);
+            g.setColor(toAwt(line.color(), INACTIVE));
+            g.fillRect(x, cy - size / 2, size, size);
+            g.setColor(DARK_BG);
+            var transform = AffineTransform.getTranslateInstance(x + size + 16, cy);
+            transform.scale(scale, 1);
+            transform.translate(-ink.getMinX(), -ink.getCenterY());
+            g.fill(label.getOutline(transform));
+        }
     }
 
     /** CRN colour to AWT, falling back when the line/category has no colour of its own. */
@@ -614,6 +656,10 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
             g.drawString(ch, cx - cw / 2, baseline);
         }
     }
+    public static void clearConnections() {
+        VisConnections.clear();
+    }
+
     /**
      * Activity-based reclamation: release a holder only after its display has
      * been quiet for STALE_AFTER_TICKS (block unloaded, removed, or the
@@ -623,6 +669,7 @@ public class BERJREPassengerVIS implements AbstractAdvancedDisplayRenderer<JREVI
      */
     public static void cleanup() {
         int now = TextureHolderSweeper.clientTicks;
+        VisConnections.cleanup(now);
         H.values().removeIf(entry -> {
             if (now - entry.lastActive < STALE_AFTER_TICKS) return false;
             entry.holder.close();

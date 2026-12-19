@@ -40,6 +40,7 @@ public final class TextureHolderSweeper {
         if (lastLevel != level) {
             lastLevel = level;
             ThroughTerminusCache.clear();
+            BERJREPassengerVIS.clearConnections();
             LedSurface.cleanup(true, clientTicks);
         }
         clientTicks++;

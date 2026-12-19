@@ -31,6 +31,7 @@
   "gui.crndisplaynext.sign.next.stopped": "次駅・停車中",
   "gui.crndisplaynext.sign.next.moving": "次駅・走行中",
   "gui.crndisplaynext.jre.out_of_service": "本日は終了しました",
+  "gui.crndisplaynext.jre.vis.transfers": "お乗り換えのご案内",
   "gui.crndisplaynext.jre.vis.this_side_door": "本側のドア",
   "gui.crndisplaynext.jre.vis.other_side_door": "反対側のドア",
   "gui.crndisplaynext.jre.vis.left_door": "← ドア",
